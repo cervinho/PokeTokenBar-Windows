@@ -66,6 +66,7 @@ from PySide6.QtWidgets import (
 
 from .backups import AUTO_NAME, atomic_write, backup_path
 from .formatting import (
+    display_saved_date,
     DEFAULT_FORECAST_ENABLED,
     DEFAULT_LIMIT_DISPLAY_MODE,
     DEFAULT_LIMIT_TIME_MODE,
@@ -1964,7 +1965,8 @@ class MainWindow(QMainWindow):
         layout.addLayout(line)
 
         meta = QLabel(
-            f"#{display_id:03d} · {catch.rarity.title()} · {catch.nature} · {catch.caught_at[:10]}"
+            f"#{display_id:03d} · {catch.rarity.title()} · {catch.nature} · "
+            f"{display_saved_date(catch.caught_at, self.state.language)}"
         )
         meta.setStyleSheet("color: #6b7280;")
         layout.addWidget(meta)

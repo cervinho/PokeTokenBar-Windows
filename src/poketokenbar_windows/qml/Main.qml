@@ -1857,9 +1857,20 @@ Rectangle {
                                 model: appModel.limits
                                 ScrollBar.vertical: ScrollBar { policy: limitsContent.contentHeight > limitsContent.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
                                 delegate: Rectangle {
+                                    id: limitCard
                                     required property var modelData
                                     width: ListView.view.width
                                     height: modelData.kind === "window" ? (modelData.forecast.length > 0 ? 61 : 49) : 38
+                                    activeFocusOnTab: modelData.details.length > 0
+                                    Accessible.name: modelData.provider + " · " + modelData.label
+                                    Accessible.description: modelData.details
+                                    HoverHandler { id: creditHover; enabled: limitCard.activeFocusOnTab }
+                                    FocusFrame { visible: limitCard.activeFocus }
+                                    AppToolTip {
+                                        requestedVisible: limitCard.activeFocusOnTab && (creditHover.hovered || limitCard.activeFocus)
+                                        text: modelData.details
+                                        timeout: -1
+                                    }
                                     radius: 7
                                     color: modelData.kind === "credit"
                                         ? (modelData.urgency === "critical" ? (root.darkMode ? "#4a2328" : "#fff0f1") : (modelData.urgency === "warning" ? (root.darkMode ? "#48381f" : "#fff7e7") : root.accentSurface))

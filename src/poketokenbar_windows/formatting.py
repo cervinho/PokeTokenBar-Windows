@@ -49,6 +49,18 @@ def money(value: float) -> str:
     return f"${value:,.2f}"
 
 
+def display_saved_date(value: str, language: str, *, include_time: bool = False) -> str:
+    """Format the local date recorded by the save, including legacy date-only values."""
+    try:
+        moment = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return value or ""
+    pattern = "%m/%d/%Y" if language == "en" else "%d/%m/%Y"
+    if include_time and len(value) > 10:
+        pattern += " %H:%M"
+    return moment.strftime(pattern)
+
+
 def companion_level_text(progress_percent: int | float) -> str:
     """Present companion phase progress as a Pokemon-style level."""
     level = max(0, min(100, round(float(progress_percent))))

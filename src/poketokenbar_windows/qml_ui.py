@@ -22,6 +22,7 @@ from .formatting import (
     LIMIT_TIME_MODE_KEY,
     DEFAULT_LIMIT_TIME_MODE,
     compact_tokens,
+    display_saved_date,
     format_limit_countdown,
     format_limit_datetime,
     limit_display_percent,
@@ -212,7 +213,7 @@ class QmlViewModel(QObject):
             "todayCost": "—",
             "weekTokens": "—",
             "weekCost": "—",
-            "wallet": compact_tokens(state.wallet),
+            "wallet": "",
             "providers": [],
             "monthTrend": [],
             "trendMonthLabel": "",
@@ -522,6 +523,10 @@ class QmlViewModel(QObject):
     def _tr(self, key: str, **values: Any) -> str:
         return translated_text(self._language(), key, **values)
 
+    def _exact_tokens(self, count: int) -> str:
+        number = f"{count:,}"
+        return number if self._language() == "en" else number.replace(",", ".")
+
     def _event_text(
         self,
         label: str,
@@ -590,7 +595,7 @@ class QmlViewModel(QObject):
             companionLevelText=f"{level_prefix} {progress}",
             companionEvolutionText=evolution_text,
             spriteUrl=_file_url(sprite_path),
-            wallet=compact_tokens(state.wallet),
+            wallet=self._exact_tokens(state.wallet),
             rareCandyCount=int(state.inventory.get("rare_candy", 0)),
             mintCount=int(state.inventory.get("mint", 0)),
             shinyCharmActive=state.shiny_charm_active,
@@ -860,7 +865,11 @@ class QmlViewModel(QObject):
                 {
                     "name": self.api.localized_name(display_id, self._language()),
                     "number": f"#{display_id:03d}",
-                    "meta": f"{self._tr(catch.rarity)} · {localized_nature(catch.nature, self._language())} · {catch.caught_at[:10]}",
+                    "meta": " · ".join(filter(None, (
+                        self._tr(catch.rarity),
+                        localized_nature(catch.nature, self._language()),
+                        display_saved_date(catch.caught_at, self._language()),
+                    ))),
                     "shiny": bool(catch.is_shiny),
                     "current": is_current,
                     "released": is_released,
@@ -891,6 +900,11 @@ class QmlViewModel(QObject):
         rows = []
         for kind, key, title_key, subtitle_key, icon, price in definitions:
             owned = key == "shiny_charm" and inventory.get("shiny_charm", 0) > 0
+            disabled_reason = ""
+            if kind == "egg" and self.state.mon is None:
+                disabled_reason = self._tr("egg_requires_companion")
+            elif wallet < price and not owned:
+                disabled_reason = self._tr("shop_tokens_missing", count=self._exact_tokens(price - wallet))
             rows.append(
                 {
                     "kind": kind,
@@ -899,9 +913,9 @@ class QmlViewModel(QObject):
                     "subtitle": self._tr(subtitle_key),
                     "icon": icon,
                     "eggTier": key if kind == "egg" else "",
-                    "price": compact_tokens(price),
-                    "enabled": wallet >= price and not owned and not (kind == "egg" and self.state.mon is None),
-                    "disabledReason": self._tr("egg_requires_companion") if kind == "egg" and self.state.mon is None else "",
+                    "price": self._exact_tokens(price),
+                    "enabled": not owned and not disabled_reason,
+                    "disabledReason": disabled_reason,
                     "owned": owned,
                 }
             )
@@ -1116,6 +1130,7 @@ class QmlViewModel(QObject):
                         ),
                         "reset": reset,
                         "forecast": forecast_text,
+                        "details": "",
                         "urgency": urgency,
                     }
                 )
@@ -1134,6 +1149,21 @@ class QmlViewModel(QObject):
                     )
                 else:
                     summary += " · " + self._tr("expiry_unknown")
+                credits = sorted(
+                    provider_limits.reset_credits,
+                    key=lambda credit: credit.expires_at.timestamp() if credit.expires_at else float("inf"),
+                )
+                details = []
+                for credit in credits[:count]:
+                    label = credit.title or self._tr("reset_credit")
+                    expiry_text = self._tr("expiry_unknown")
+                    if credit.expires_at:
+                        local_expiry = credit.expires_at.astimezone().isoformat()
+                        day = display_saved_date(local_expiry, self._language(), include_time=True)
+                        expiry_text = f"{self._tr('expires')} {day}"
+                    details.append(f"{label} · {expiry_text}")
+                if len(details) < count:
+                    details.append(self._tr("reset_details_unavailable", count=count - len(details)))
                 limits.append(
                     {
                         "kind": "credit",
@@ -1144,6 +1174,7 @@ class QmlViewModel(QObject):
                         "percentText": "",
                         "reset": "",
                         "forecast": "",
+                        "details": "\n".join(details) if count > 1 else "",
                         "urgency": limit_reset_urgency(provider_limits, now),
                     }
                 )
