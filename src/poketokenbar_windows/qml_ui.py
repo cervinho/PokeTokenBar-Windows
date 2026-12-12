@@ -180,6 +180,7 @@ class QmlViewModel(QObject):
         self._current_month = ""
         self._selected_month = ""
         self._month_history: dict[str, tuple[list[int], list[float]]] | None = None
+        self._bag_activity_limit = 10
         self._pending_previous = False
         self._snapshot = None
         self._dex_filter = "all"
@@ -236,6 +237,8 @@ class QmlViewModel(QObject):
             "dexShinyOnly": False,
             "dexShinyCount": 0,
             "catches": [],
+            "bagActivity": [],
+            "bagActivityHasMore": False,
             "shopItems": [],
             "rareCandyCount": 0,
             "rareCandyXp": compact_tokens(RARE_CANDY_XP),
@@ -361,6 +364,8 @@ class QmlViewModel(QObject):
     )
     weekCost = Property(str, lambda self: self._values["weekCost"], notify=dataChanged)
     wallet = Property(str, lambda self: self._values["wallet"], notify=dataChanged)
+    bagActivity = Property("QVariantList", lambda self: self._values["bagActivity"], notify=dataChanged)
+    bagActivityHasMore = Property(bool, lambda self: self._values["bagActivityHasMore"], notify=dataChanged)
     providers = Property(
         "QVariantList", lambda self: self._values["providers"], notify=dataChanged
     )
@@ -607,7 +612,37 @@ class QmlViewModel(QObject):
         self._values["collection"] = self._collection_rows()
         self._refresh_dex_rows()
         self._values["catches"] = self._catch_rows()
+        self._render_bag_activity()
         self._values["shopItems"] = self._shop_rows()
+
+    def _render_bag_activity(self) -> None:
+        limit = self._bag_activity_limit
+        rows = []
+        for event in reversed(self.state.bag_activity[-limit:]):
+            title = self._tr(
+                f"bag_activity_{event.kind}", item=self._tr(event.item), count=event.count,
+            )
+            date_label = display_saved_date(event.recorded_at, self._language(), include_time=True)
+            details = [date_label]
+            if event.tokens:
+                details.append(f"{self._exact_tokens(event.tokens)} {self._tr('tokens')}")
+            if event.provider:
+                details.append(PROVIDER_LABELS.get(event.provider, event.provider))
+            if event.window:
+                details.append(self._limit_name(event.window))
+            rows.append({"title": title, "detail": " · ".join(filter(None, details))})
+        self._values["bagActivity"] = rows
+        self._values["bagActivityHasMore"] = len(self.state.bag_activity) > limit
+
+    @Slot()
+    def showEarlierBagActivity(self) -> None:
+        self._bag_activity_limit += 10
+        self._render_bag_activity()
+        self.dataChanged.emit()
+
+    def _limit_name(self, label: str) -> str:
+        translation = {"5-hour": "limit_5_hour", "weekly": "limit_weekly"}.get(label.lower())
+        return self._tr(translation) if translation else label
 
     def _collection_rows(self) -> list[dict[str, Any]]:
         selected_id = self.state.representative_species_id
@@ -903,7 +938,9 @@ class QmlViewModel(QObject):
             if kind == "egg" and self.state.mon is None:
                 disabled_reason = self._tr("egg_requires_companion")
             elif wallet < price and not owned:
-                disabled_reason = self._tr("shop_tokens_missing", count=self._exact_tokens(price - wallet))
+                missing = price - wallet
+                message = "shop_one_token_missing" if missing == 1 else "shop_tokens_missing"
+                disabled_reason = self._tr(message, count=self._exact_tokens(missing))
             rows.append(
                 {
                     "kind": kind,
@@ -1116,15 +1153,7 @@ class QmlViewModel(QObject):
                         "kind": "window",
                         "provider": provider_name,
                         "plan": provider_limits.plan or "",
-                        "label": (
-                            self._tr("limit_5_hour")
-                            if window.label.lower() == "5-hour"
-                            else (
-                                self._tr("limit_weekly")
-                                if window.label.lower() == "weekly"
-                                else window.label
-                            )
-                        ),
+                        "label": self._limit_name(window.label),
                         "percent": round(limit_display_percent(used, display_mode)),
                         "percentText": (
                             f"{round(limit_display_percent(used, display_mode))}% "

@@ -664,6 +664,7 @@ Rectangle {
         width: Math.min(320, Math.max(32, Math.ceil(textMetrics.advanceWidth) + 2 * padding))
         contentItem: Text {
             text: tooltip.text
+            textFormat: Text.PlainText
             color: root.textColor
             font.pixelSize: 11
             wrapMode: Text.WordWrap
@@ -2390,6 +2391,52 @@ Rectangle {
                             font.weight: Font.Medium
                         }
                     }
+                    Panel {
+                        objectName: "bagActivityPanel"
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 14
+                        Layout.rightMargin: 14
+                        implicitHeight: activityLayout.implicitHeight + 20
+                        ColumnLayout {
+                            id: activityLayout
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 7
+                            Text { text: appModel.strings.bag_activity; color: root.textColor; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            Text { visible: appModel.bagActivity.length === 0; text: appModel.strings.bag_activity_empty; color: root.mutedColor; font.pixelSize: 12 }
+                            Repeater {
+                                model: appModel.bagActivity
+                                delegate: ColumnLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text {
+                                        text: modelData.title
+                                        textFormat: Text.PlainText
+                                        color: root.textColor
+                                        font.pixelSize: 13
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Text {
+                                        text: modelData.detail
+                                        textFormat: Text.PlainText
+                                        color: root.mutedColor
+                                        font.pixelSize: 11
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                    }
+                                }
+                            }
+                            AppButton {
+                                visible: appModel.bagActivityHasMore
+                                text: appModel.strings.bag_activity_more
+                                accessibleName: text
+                                onClicked: appModel.showEarlierBagActivity()
+                            }
+                        }
+                    }
+                    Item { Layout.preferredHeight: 4 }
                 }
             }
 

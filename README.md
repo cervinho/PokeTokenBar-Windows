@@ -26,6 +26,7 @@ A native Windows port of [chattymin/PokeTokenBar](https://github.com/chattymin/P
 - Edge-triggered Rare Candy rewards when an official time window reaches 100%, with upstream-compatible first-snapshot seeding and stable identities that ignore one-second reset-time drift
 - Install-time usage baseline: pre-install usage is never retroactively converted into growth or shop currency
 - Collection/catch history and persistent state under `%APPDATA%\PokeTokenBar-Windows`
+- Bag activity records purchases, item use and earned Rare Candy in the game save
 - Sprite/API cache under `%LOCALAPPDATA%\PokeTokenBar-Windows\Cache`
 - Start with Windows via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 - Local token/cost aggregation for Claude Code, Codex, Gemini CLI, OpenCode, Hermes Agent, Cursor, Grok CLI, GitHub Copilot CLI, and Kiro CLI

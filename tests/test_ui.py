@@ -32,7 +32,7 @@ from poketokenbar_windows.floating_pet import (
 )
 from poketokenbar_windows.qml_ui import QmlMainWindow, QmlViewModel
 from poketokenbar_windows.updates import UpdateState
-from poketokenbar_windows.state import CatchRecord, GameState, MonState, StateStore
+from poketokenbar_windows.state import BagEvent, CatchRecord, GameState, MonState, StateStore
 from poketokenbar_windows.ui import (
     DesktopPet,
     MainWindow,
@@ -338,6 +338,40 @@ class UITests(unittest.TestCase):
         self.assertEqual(model.trendMonthTokens, "12")
         self.assertEqual(model.trendMonthCost, "$0.60")
         self.assertIn("$0.30", model.trendCaption)
+
+    def test_galician_bag_activity_is_recent_first_with_local_dates(self):
+        state = GameState(language="gl")
+        state.bag_activity = [BagEvent("2026-09-06T15:40:00", "received", "rare_candy", 1)] * 10
+        state.bag_activity.append(BagEvent("2026-09-07T16:30:00", "used", "rare_candy", 3))
+        model = QmlViewModel(state, self.settings, FakeUIAPI())
+        self.assertEqual(len(model.bagActivity), 10)
+        self.assertTrue(model.bagActivityHasMore)
+        self.assertEqual(model.bagActivity[0], {"title": "Uso · Caramelo Raro ×3", "detail": "07/09/2026 16:30"})
+        model.showEarlierBagActivity()
+        self.assertEqual(len(model.bagActivity), 11)
+        self.assertFalse(model.bagActivityHasMore)
+
+    def test_exact_purchase_shortfall_and_individual_reset_expiries(self):
+        state = GameState(language="gl", used_since_install=499_999_999)
+        model = QmlViewModel(state, self.settings, FakeUIAPI())
+        self.assertEqual(model.wallet, "499.999.999")
+        candy = next(row for row in model.shopItems if row["key"] == "rare_candy")
+        self.assertFalse(candy["enabled"])
+        self.assertEqual(candy["disabledReason"], "Fáltache 1 token")
+
+        now = datetime(2026, 9, 6, 12, tzinfo=timezone.utc)
+        first = datetime(2026, 9, 8, 12, tzinfo=timezone.utc)
+        later = datetime(2026, 9, 14, 12, tzinfo=timezone.utc)
+        limits = {"codex": ProviderLimits("codex", reset_credits_available=3, reset_credits=[
+            RateLimitResetCredit(title="Second", expires_at=later),
+            RateLimitResetCredit(title="First", expires_at=first),
+        ])}
+        model.render(RefreshResult(UsageSnapshot(scanned_at=now), limits, {}, state, [], None, "Egg"))
+        self.assertEqual(model.limits[0]["details"].splitlines(), [
+            f"First · caduca {first.astimezone():%d/%m/%Y %H:%M}",
+            f"Second · caduca {later.astimezone():%d/%m/%Y %H:%M}",
+            "Reinicios sen detalles: 1",
+        ])
 
     def test_unavailable_unused_cursor_does_not_create_provider_row(self):
         state = GameState()

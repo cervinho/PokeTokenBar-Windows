@@ -61,6 +61,7 @@ from poketokenbar_windows.state import (
     apply_limit_rewards,
     apply_usage,
     buy_egg,
+    buy_item,
     companion_progress_percent,
     plan_rare_candy_use,
     usage_delta,
@@ -349,6 +350,30 @@ class StateTests(unittest.TestCase):
         self.assertEqual(state.inventory["rare_candy"], 5)
         self.assertEqual(apply_limit_rewards(state, next_cap), [])
         self.assertEqual(state.inventory["rare_candy"], 5)
+        self.assertEqual(
+            [(event.kind, event.item, event.count, event.provider) for event in state.bag_activity],
+            [("received", "rare_candy", 5, "claude")],
+        )
+
+    def test_bag_activity_round_trips_only_successful_purchases_and_uses(self):
+        state = GameState(mon=MonState(1, [1, 2, 3], 0, 0, "common", False, "Hardy"))
+        self.assertFalse(buy_item(state, "mint")[0])
+        self.assertFalse(use_item(state, "mint", FakeAPI())[0])
+        self.assertEqual(state.bag_activity, [])
+        state.used_since_install = 20_000_000_000
+        self.assertTrue(buy_item(state, "mint")[0])
+        self.assertTrue(use_item(state, "mint", FakeAPI())[0])
+        self.assertTrue(buy_egg(state, "uncommon")[0])
+        payload = json.loads(StateStore.serialize_state(state))
+        restored = StateStore.parse_state(payload)
+        self.assertEqual(restored.bag_activity, state.bag_activity)
+        self.assertEqual(
+            [(event.kind, event.item, event.count) for event in restored.bag_activity],
+            [("bought", "mint", 1), ("used", "mint", 1), ("bought", "uncommon_egg", 1)],
+        )
+        self.assertEqual(sum(event.tokens for event in restored.bag_activity), state.spent_tokens)
+        del payload["bag_activity"]
+        self.assertEqual(StateStore.parse_state(payload).bag_activity, [])
 
     def test_luna_reserve_uses_its_weekly_duration_for_candy(self):
         state = GameState(candy_feature_seeded=True)

@@ -51,10 +51,13 @@ def money(value: float) -> str:
 
 def display_saved_date(value: str, language: str, *, include_time: bool = False) -> str:
     """Format the local date recorded by the save, including legacy date-only values."""
+    if not isinstance(value, str):
+        return ""
     try:
-        moment = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
-        return value or ""
+        iso_value = value[:-1] + "+00:00" if value.endswith("Z") else value
+        moment = datetime.fromisoformat(iso_value)
+    except ValueError:
+        return value
     pattern = "%m/%d/%Y" if language == "en" else "%d/%m/%Y"
     if include_time and len(value) > 10:
         pattern += " %H:%M"
