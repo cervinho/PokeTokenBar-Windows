@@ -985,6 +985,32 @@ class MonthTrendTests(unittest.TestCase):
         self.assertEqual(history["2026-09"][0][2], 7)
         self.assertEqual(history["2026-09"][1][2], 0.25)
 
+    def test_usage_archive_survives_partial_rescans_and_provider_removal(self):
+        now = datetime(2026, 9, 4, 12, tzinfo=timezone.utc)
+        august = datetime(2026, 8, 24, 12, tzinfo=timezone.utc)
+        codex = [
+            UsageEntry("old", august, "codex", "gpt", input_tokens=9, explicit_cost=0.25),
+            UsageEntry("one", now, "codex", "gpt", input_tokens=11, explicit_cost=0.5),
+            UsageEntry("two", now, "codex", "gpt", input_tokens=5, explicit_cost=0.1),
+        ]
+        claude = [UsageEntry("other", now, "claude", "claude", input_tokens=20, explicit_cost=1.0)]
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "usage.sqlite3"
+            with patch("poketokenbar_windows.usage.SCANNERS", {"codex": lambda since: codex}):
+                scan_month_history(now, archive_path=archive)
+            with patch("poketokenbar_windows.usage.SCANNERS", {
+                "codex": lambda since: codex[2:], "claude": lambda since: claude,
+            }):
+                snapshot, errors = scan_all(now, archive_path=archive)
+            self.assertFalse(errors)
+            self.assertEqual(snapshot.today_tokens, 25)
+            self.assertEqual(snapshot.archived_month[0][3], 36)
+            with patch("poketokenbar_windows.usage.SCANNERS", {}):
+                history = scan_month_history(now, archive_path=archive)
+            self.assertEqual(history["2026-08"][0][23], 9)
+            self.assertEqual(history["2026-09"][0][3], 36)
+            self.assertAlmostEqual(history["2026-09"][1][3], 1.6)
+
 
     def test_unused_cursor_does_not_create_a_false_scan_warning(self):
         now = datetime(2026, 9, 4, 12, tzinfo=timezone.utc)

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 from bisect import bisect_right
-from calendar import monthrange
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -937,31 +936,36 @@ class QmlViewModel(QObject):
             return
         language = self._values["language"]
         year, month = map(int, self._selected_month.split("-"))
+        history = self._month_history or {}
+        earliest = min(history, default=self._current_month)
         is_current = self._selected_month == self._current_month
         if is_current:
-            tokens = self._snapshot.month_daily
-            costs = self._snapshot.month_daily_cost
+            tokens, costs = self._snapshot.archived_month or (self._snapshot.month_daily, self._snapshot.month_daily_cost)
             today_day = self._snapshot.scanned_at.astimezone().day if self._snapshot.scanned_at else len(tokens)
+            backfill = history.get(self._current_month)
+            if backfill and sum(backfill[0]) > sum(tokens):
+                tokens, costs = backfill
+            tokens, costs = tokens[:today_day], costs[:today_day]
         else:
-            tokens, costs = (self._month_history or {}).get(
-                self._selected_month, ([0] * monthrange(year, month)[1], [])
-            )
+            tokens, costs = history.get(self._selected_month, ([], []))
             today_day = -1
+        first_day = 1
+        if self._selected_month == earliest:
+            first_day = next((day for day, value in enumerate(tokens, 1) if value > 0), len(tokens) + 1)
         days = len(tokens)
         peak = max(tokens, default=0)
         rows = []
-        for index, value in enumerate(tokens):
-            day = index + 1
-            date_label = QLocale({"en": "en_US", "es": "es_ES", "gl": "gl_ES"}.get(language, "en_US")).toString(
-                QDate(year, month, day), "ddd d MMM"
-            )
-            caption = self._tr("trend_day", day=date_label, tokens=compact_tokens(value))
-            if index < len(costs) and costs[index] > 0:
-                caption += f" · ${costs[index]:,.2f}"
+        locale = QLocale({"en": "en_US", "es": "es_ES", "gl": "gl_ES"}.get(language, "en_US"))
+        for day in range(first_day, days + 1):
+            value = tokens[day - 1]
+            date_label = locale.toString(QDate(year, month, day), "ddd d MMM")
+            caption = self._tr("trend_day", day=date_label, tokens=self._exact_tokens(value))
+            if day <= len(costs) and costs[day - 1] > 0:
+                caption += f" · ${costs[day - 1]:,.2f}"
             rows.append({
                 "day": day, "tokens": value,
                 "barHeight": max(1.5, round(value * 34 / peak)) if peak else 1.5,
-                "label": str(day) if day == 1 or day == today_day or (
+                "label": str(day) if day == first_day or day == today_day or (
                     not is_current and day == days
                 ) or (
                     day % 7 == 0 and abs(day - (today_day if is_current else days)) > 3
@@ -971,7 +975,6 @@ class QmlViewModel(QObject):
                 "empty": value == 0,
                 "caption": caption,
             })
-        locale = QLocale({"en": "en_US", "es": "es_ES", "gl": "gl_ES"}.get(language, "en_US"))
         month_label = locale.monthName(month, QLocale.FormatType.LongFormat)
         self._values["monthTrend"] = rows
         self._values["trendMonthLabel"] = f"{month_label.capitalize()} {year}"
@@ -979,7 +982,6 @@ class QmlViewModel(QObject):
         self._values["trendMonthCost"] = f"${sum(costs):,.2f}"
         self._values["trendCaption"] = rows[-1]["caption"] if rows else self._tr("trend_no_data")
         self._values["trendPeak"] = self._tr("trend_peak", tokens=compact_tokens(peak))
-        earliest = min(self._month_history) if self._month_history else self._current_month
         self._values["trendCanPrevious"] = (
             not self._values["trendLoading"] and (
                 self._month_history is None or self._selected_month > earliest
@@ -1533,7 +1535,9 @@ class QmlMainWindow(QMainWindow):
     buy_item_requested = Signal(str)
     buy_egg_requested = Signal(object)
 
-    def __init__(self, state: GameState, settings: QSettings, api: PokeAPIClient):
+    def __init__(
+        self, state: GameState, settings: QSettings, api: PokeAPIClient, *, archive_path: Path | None = None
+    ):
         super().__init__()
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self.setWindowTitle(APP_NAME)
@@ -1550,6 +1554,8 @@ class QmlMainWindow(QMainWindow):
         self._geometry_timer.setInterval(250)
         self._geometry_timer.timeout.connect(self.save_window_geometry)
 
+        self._archive_path = archive_path
+        self._history_backfill_pending = archive_path is not None
         self._month_history_executor: ThreadPoolExecutor | None = None
         self._month_history_future: Future | None = None
         self._month_history_timer = QTimer(self)
@@ -1650,7 +1656,9 @@ class QmlMainWindow(QMainWindow):
         if self._month_history_future is not None:
             return
         self._month_history_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="poketokenbar-history")
-        self._month_history_future = self._month_history_executor.submit(scan_month_history)
+        self._month_history_future = self._month_history_executor.submit(
+            scan_month_history, archive_path=self._archive_path
+        )
         self._month_history_timer.start()
 
     def _poll_month_history(self) -> None:
@@ -1801,6 +1809,9 @@ class QmlMainWindow(QMainWindow):
 
     def render(self, result: Any) -> None:
         self.view_model.render(result)
+        if self._history_backfill_pending:
+            self._history_backfill_pending = False
+            self._load_month_history()
         self._sync_companion_reveal()
 
     def _sync_companion_reveal(self) -> None:

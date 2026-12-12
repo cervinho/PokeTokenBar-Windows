@@ -2023,6 +2023,7 @@ class TrayController(QObject):
         self.app = app
         self.settings = application_settings()
         self.store = StateStore()
+        self.usage_archive_path = self.store.path.with_name("usage-history.sqlite3")
         self.state = self.store.load()
         self.store.ensure_daily_on_open()
         self.api = PokeAPIClient(_data_cache_dir())
@@ -2082,7 +2083,7 @@ class TrayController(QObject):
             )
         )
 
-        self.window = QmlMainWindow(self.state, self.settings, self.api)
+        self.window = QmlMainWindow(self.state, self.settings, self.api, archive_path=self.usage_archive_path)
         self.window.refresh_requested.connect(self._refresh_and_reschedule)
         self.window.pet_visibility_changed.connect(self._set_pet_visible)
         self.window.pet_size_changed.connect(self._set_pet_size)
@@ -2492,7 +2493,7 @@ class TrayController(QObject):
 
     def _refresh_worker(self) -> None:
         try:
-            snapshot, errors = scan_all()
+            snapshot, errors = scan_all(archive_path=self.usage_archive_path)
             limits = fetch_all_limits()
             reveal_ball = self.api.item_sprite_path("poke-ball")
             with self.state_lock:

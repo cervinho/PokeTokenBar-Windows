@@ -128,6 +128,8 @@ The Windows port reads the same underlying local formats as upstream and uses na
 
 No model turn is started to collect usage. Claude limits make an authenticated GET to Anthropic's OAuth usage endpoint using Claude Code's existing local OAuth token. When current Microsoft Store builds keep authentication inside their app container, the fresh local `plan-usage-history.json` is used as a fallback. Codex limits query the local Codex app-server account snapshot.
 
+Home's monthly chart saves observed daily token totals and estimated costs per provider in `usage-history.sqlite3` next to `state.json`. The app backfills from logs it can still read and keeps totals if sessions later disappear. The first month starts on its earliest recorded day. Game backups include the companion and bag, while the chart uses its own local database.
+
 ### Overrides
 
 The existing provider environment variables above are honored. The port also supports:

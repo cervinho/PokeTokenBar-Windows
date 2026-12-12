@@ -45,6 +45,7 @@ class ProviderUsage:
 class UsageSnapshot:
     providers: dict[str, ProviderUsage] = field(default_factory=dict)
     scanned_at: datetime | None = None
+    archived_month: tuple[list[int], list[float]] | None = None
 
     @property
     def today_tokens(self) -> int:

@@ -327,6 +327,7 @@ class UITests(unittest.TestCase):
         august[30] = 9
         model.set_month_history({"2026-08": (august, [0.0] * 30 + [0.5])})
         self.assertIn("Agosto 2026", model.trendMonthLabel)
+        self.assertEqual([row["day"] for row in model.monthTrend], [31])
         self.assertEqual(model.trendMonthTokens, "9")
         self.assertEqual(model.trendMonthCost, "$0.50")
         self.assertFalse(model.trendCanPrevious)
@@ -1331,6 +1332,7 @@ class UITests(unittest.TestCase):
 
     def test_offline_refresh_still_emits_a_renderable_result(self):
         controller = TrayController.__new__(TrayController)
+        controller.usage_archive_path = None
         controller.state_lock = threading.Lock()
         controller.state = GameState()
         controller.store = Mock()

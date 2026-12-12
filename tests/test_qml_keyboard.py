@@ -970,16 +970,16 @@ class QmlKeyboardTests(unittest.TestCase):
             self.key(Qt.Key_Space)
             QTest.qWait(20)
 
-        self.activate("Buy Rare Candy: 500M tokens")
+        self.activate("Buy Rare Candy: 500,000,000 tokens")
         self.assertTrue(popup.property("visible"))
         question = popup.findChild(QObject, "actionQuestionText")
-        self.assertEqual(question.property("text"), "Buy Rare Candy for 500M tokens?")
+        self.assertEqual(question.property("text"), "Buy Rare Candy for 500,000,000 tokens?")
         self.assertEqual(items, [])
         press_popup("Cancel")
         self.assertFalse(popup.property("visible"))
         self.assertEqual(items, [])
 
-        self.activate("Buy Rare Candy: 500M tokens")
+        self.activate("Buy Rare Candy: 500,000,000 tokens")
         press_popup("Buy item")
         self.assertFalse(popup.property("visible"))
         self.assertEqual(items, ["rare_candy"])
@@ -987,10 +987,10 @@ class QmlKeyboardTests(unittest.TestCase):
         self.state.language = "gl"
         self.state.mon.is_shiny = True
         self.window.set_state(self.state)
-        self.activate("Mercar Ovo raro: 4B tokens")
+        self.activate("Mercar Ovo raro: 4.000.000.000 tokens")
         detail = popup.findChild(QObject, "actionDetailText")
         danger = popup.findChild(QObject, "actionDangerText")
-        self.assertEqual(question.property("text"), "Mercar Ovo raro por 4B tokens?")
+        self.assertEqual(question.property("text"), "Mercar Ovo raro por 4.000.000.000 tokens?")
         self.assertTrue(detail.property("visible"))
         self.assertIn("liberado", detail.property("text"))
         self.assertTrue(danger.property("visible"))
