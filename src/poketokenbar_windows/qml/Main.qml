@@ -1648,7 +1648,8 @@ Rectangle {
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: 18
                                             RowLayout {
-                                                anchors.left: parent.left
+                                                width: Math.min(parent.width, implicitWidth)
+                                                anchors.horizontalCenter: parent.horizontalCenter
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 1
                                                 Button {
@@ -1662,7 +1663,18 @@ Rectangle {
                                                     background: Rectangle { radius: 4; color: parent.hovered ? root.panelAltColor : "transparent" }
                                                     contentItem: Text { text: parent.text; color: parent.enabled ? root.accentColor : root.mutedColor; opacity: parent.enabled ? 1 : 0.4; font: parent.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                                 }
-                                                Text { text: appModel.trendMonthLabel; color: root.accentColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                                Text {
+                                                    objectName: "trendMonthName"
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 0
+                                                    Layout.preferredWidth: 104
+                                                    text: appModel.trendMonthLabel
+                                                    color: root.accentColor
+                                                    font.pixelSize: 12
+                                                    font.weight: Font.DemiBold
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    elide: Text.ElideRight
+                                                }
                                                 Button {
                                                     objectName: "trendNextMonth"
                                                     enabled: appModel.trendCanNext
@@ -2460,6 +2472,7 @@ Rectangle {
                             Panel {
                                 required property var modelData
                                 Layout.fillWidth: true
+                                Layout.fillHeight: true
                                 Layout.preferredHeight: modelData.disabledReason.length ? 192 : 172
                                 ColumnLayout {
                                     anchors.fill: parent

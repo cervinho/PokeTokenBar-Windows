@@ -1005,7 +1005,8 @@ class QmlViewModel(QObject):
                 "label": str(day) if day == first_day or day == today_day or (
                     not is_current and day == days
                 ) or (
-                    day % 7 == 0 and abs(day - (today_day if is_current else days)) > 3
+                    day % 7 == 0 and day - first_day > 3
+                    and abs(day - (today_day if is_current else days)) > 3
                 ) else "",
                 "weekend": datetime(year, month, day).weekday() >= 5,
                 "today": day == today_day,

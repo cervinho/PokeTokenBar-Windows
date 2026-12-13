@@ -1000,6 +1000,35 @@ class QmlKeyboardTests(unittest.TestCase):
         press_popup("Mercar ovo")
         self.assertEqual(eggs, ["rare"])
 
+    def test_month_arrows_stay_fixed_when_month_name_changes(self):
+        self.window.resize(520, 640)
+        self.state.language = "es"
+        now = datetime(2026, 9, 15, 12, tzinfo=timezone.utc)
+        snapshot = UsageSnapshot(providers={
+            "codex": ProviderUsage("codex", month_daily=[100_000] * 15),
+        }, scanned_at=now)
+        self.window.render(RefreshResult(snapshot, {}, {}, self.state, [], None, "Pokemon 2"))
+        model = self.window.view_model
+        model.set_month_history({"2026-08": ([1000] * 31, [])})
+        previous = self.root.findChild(QObject, "trendPreviousMonth")
+        label = self.root.findChild(QObject, "trendMonthName")
+        following = self.root.findChild(QObject, "trendNextMonth")
+
+        def center_x(item):
+            return item.mapToItem(self.root, item.width() / 2, 0).x()
+
+        QTest.qWait(80)
+        self.assertEqual(label.property("text"), "Septiembre 2026")
+        self.assertFalse(label.property("truncated"))
+        first = (center_x(previous), center_x(following))
+        self.assertAlmostEqual(center_x(label), sum(first) / 2, delta=1)
+
+        model.moveMonth(-1)
+        QTest.qWait(80)
+        self.assertEqual(label.property("text"), "Agosto 2026")
+        self.assertEqual((center_x(previous), center_x(following)), first)
+        self.assertAlmostEqual(center_x(label), sum(first) / 2, delta=1)
+
     def test_arrow_keys_navigate_pokedex_page_and_detail(self):
         self.window.activateWindow()
         QTest.qWait(20)
@@ -1047,8 +1076,15 @@ class QmlKeyboardTests(unittest.TestCase):
         self.assertLessEqual(page.property("contentHeight"), page.property("availableHeight") + 1)
 
     def test_collection_can_be_paged_and_switched_using_keyboard(self):
+        self.window.resize(520, 640)
         self.root.setProperty("currentPage", 1)
         self.app.processEvents()
+        # Entering the page schedules a layout pass that can re-anchor the first
+        # visible Pokémon. Send the key after the offscreen view has settled.
+        QTest.qWait(120)
+        self.window.grab()
+        self.app.processEvents()
+        self.assertGreater(self.window.view_model.dexPageCount, 1)
         self.assertTrue(self.window.view_model.dexEntries[0]["showShiny"])
         self.assertFalse(self.window.view_model.dexEntries[0]["hasNormal"])
         self.activate("Next →")
