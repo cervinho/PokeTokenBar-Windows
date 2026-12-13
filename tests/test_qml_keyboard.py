@@ -985,16 +985,16 @@ class QmlKeyboardTests(unittest.TestCase):
             self.key(Qt.Key_Space)
             QTest.qWait(20)
 
-        self.activate("Buy Rare Candy: 500,000,000 tokens")
+        self.activate("Buy Rare Candy: 500M tokens")
         self.assertTrue(popup.property("visible"))
         question = popup.findChild(QObject, "actionQuestionText")
-        self.assertEqual(question.property("text"), "Buy Rare Candy for 500,000,000 tokens?")
+        self.assertEqual(question.property("text"), "Buy Rare Candy for 500M tokens?")
         self.assertEqual(items, [])
         press_popup("Cancel")
         self.assertFalse(popup.property("visible"))
         self.assertEqual(items, [])
 
-        self.activate("Buy Rare Candy: 500,000,000 tokens")
+        self.activate("Buy Rare Candy: 500M tokens")
         press_popup("Buy item")
         self.assertFalse(popup.property("visible"))
         self.assertEqual(items, ["rare_candy"])
@@ -1002,10 +1002,10 @@ class QmlKeyboardTests(unittest.TestCase):
         self.state.language = "gl"
         self.state.mon.is_shiny = True
         self.window.set_state(self.state)
-        self.activate("Mercar Ovo raro: 4.000.000.000 tokens")
+        self.activate("Mercar Ovo raro: 4B tokens")
         detail = popup.findChild(QObject, "actionDetailText")
         danger = popup.findChild(QObject, "actionDangerText")
-        self.assertEqual(question.property("text"), "Mercar Ovo raro por 4.000.000.000 tokens?")
+        self.assertEqual(question.property("text"), "Mercar Ovo raro por 4B tokens?")
         self.assertTrue(detail.property("visible"))
         self.assertIn("liberado", detail.property("text"))
         self.assertTrue(danger.property("visible"))
@@ -1043,6 +1043,19 @@ class QmlKeyboardTests(unittest.TestCase):
         self.assertEqual(label.property("text"), "Agosto 2026")
         self.assertEqual((center_x(previous), center_x(following)), first)
         self.assertAlmostEqual(center_x(label), sum(first) / 2, delta=1)
+        self.root.findChild(QObject, "returnToCurrentMonth").forceActiveFocus(Qt.TabFocusReason)
+        self.key(Qt.Key_Space)
+        self.assertEqual(label.property("text"), "Septiembre 2026")
+
+    def test_bag_activity_opens_on_demand_and_closes_with_escape(self):
+        self.root.setProperty("currentPage", 2)
+        QTest.qWait(40)
+        popup = self.root.findChild(QObject, "bagActivityPopup")
+        self.assertFalse(popup.property("visible"))
+        self.activate("Bag activity")
+        self.assertTrue(popup.property("visible"))
+        self.key(Qt.Key_Escape)
+        self.assertFalse(popup.property("visible"))
 
     def test_arrow_keys_navigate_pokedex_page_and_detail(self):
         self.window.activateWindow()

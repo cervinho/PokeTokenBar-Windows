@@ -341,23 +341,32 @@ class UITests(unittest.TestCase):
 
     def test_galician_bag_activity_is_recent_first_with_local_dates(self):
         state = GameState(language="gl")
-        state.bag_activity = [BagEvent("2026-09-06T15:40:00", "received", "rare_candy", 1)] * 10
-        state.bag_activity.append(BagEvent("2026-09-07T16:30:00", "used", "rare_candy", 3))
+        now = datetime.now().astimezone().replace(hour=16, minute=30)
+        expired = (now - timedelta(days=8)).isoformat()
+        state.bag_activity = [
+            BagEvent(expired, "used", "mint", 1),
+            BagEvent((now - timedelta(days=6)).isoformat(), "received", "rare_candy", 1),
+            BagEvent((now - timedelta(days=1)).isoformat(), "used", "rare_candy", 3),
+        ]
         model = QmlViewModel(state, self.settings, FakeUIAPI())
-        self.assertEqual(len(model.bagActivity), 10)
-        self.assertTrue(model.bagActivityHasMore)
-        self.assertEqual(model.bagActivity[0], {"title": "Uso · Caramelo Raro ×3", "detail": "07/09/2026 16:30"})
-        model.showEarlierBagActivity()
-        self.assertEqual(len(model.bagActivity), 11)
-        self.assertFalse(model.bagActivityHasMore)
+        self.assertEqual(len(model.bagActivity), 2)
+        self.assertEqual(model.bagActivity[0]["title"], "Uso · Caramelo Raro ×3")
+        self.assertEqual(model.bagActivity[0]["detail"], f"{now - timedelta(days=1):%d/%m/%Y %H:%M}")
+        self.assertEqual(model.bagActivity[0]["icon"], "🍬")
+        self.assertFalse(model.bagActivity[0]["received"])
+        self.assertTrue(model.bagActivity[1]["received"])
+        self.assertNotIn(expired, StateStore.serialize_state(state))
 
     def test_exact_purchase_shortfall_and_individual_reset_expiries(self):
         state = GameState(language="gl", used_since_install=499_999_999)
         model = QmlViewModel(state, self.settings, FakeUIAPI())
-        self.assertEqual(model.wallet, "499.999.999")
+        self.assertEqual(model.wallet, "500M")
+        self.assertEqual(model.walletExact, "499.999.999 tokens")
         candy = next(row for row in model.shopItems if row["key"] == "rare_candy")
         self.assertFalse(candy["enabled"])
-        self.assertEqual(candy["disabledReason"], "Fáltache 1 token")
+        self.assertEqual(candy["disabledReason"], "")
+        self.assertEqual(candy["price"], "500M")
+        self.assertEqual(candy["details"].splitlines(), ["500.000.000 tokens", "Fáltache 1 token"])
 
         now = datetime(2026, 9, 6, 12, tzinfo=timezone.utc)
         first = datetime(2026, 9, 8, 12, tzinfo=timezone.utc)

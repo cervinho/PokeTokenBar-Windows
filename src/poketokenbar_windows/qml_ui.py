@@ -66,7 +66,7 @@ from .pokemon import (
     PokeAPIClient,
     egg_price,
 )
-from .state import GameState, companion_progress_percent, owned_representative_options, plan_rare_candy_use
+from .state import GameState, companion_progress_percent, owned_representative_options, plan_rare_candy_use, recent_bag_activity
 from .usage import PROVIDER_LABELS, scan_month_history
 from .updates import UpdateState
 from .version import build_identity
@@ -74,6 +74,7 @@ from .windows import APP_NAME, autostart_enabled, set_autostart
 
 
 _WINDOWS_SNAP_STYLE = 0x00040000 | 0x00010000  # WS_THICKFRAME | WS_MAXIMIZEBOX
+_ITEM_ICONS = {"rare_candy": "🍬", "mint": "🌿", "shiny_charm": "✨"}
 
 
 def _enable_windows_snap(hwnd: int) -> bool:
@@ -180,7 +181,6 @@ class QmlViewModel(QObject):
         self._current_month = ""
         self._selected_month = ""
         self._month_history: dict[str, tuple[list[int], list[float]]] | None = None
-        self._bag_activity_limit = 10
         self._pending_previous = False
         self._snapshot = None
         self._dex_filter = "all"
@@ -214,6 +214,7 @@ class QmlViewModel(QObject):
             "weekTokens": "—",
             "weekCost": "—",
             "wallet": "",
+            "walletExact": "",
             "providers": [],
             "monthTrend": [],
             "trendMonthLabel": "",
@@ -238,7 +239,6 @@ class QmlViewModel(QObject):
             "dexShinyCount": 0,
             "catches": [],
             "bagActivity": [],
-            "bagActivityHasMore": False,
             "shopItems": [],
             "rareCandyCount": 0,
             "rareCandyXp": compact_tokens(RARE_CANDY_XP),
@@ -364,8 +364,8 @@ class QmlViewModel(QObject):
     )
     weekCost = Property(str, lambda self: self._values["weekCost"], notify=dataChanged)
     wallet = Property(str, lambda self: self._values["wallet"], notify=dataChanged)
+    walletExact = Property(str, lambda self: self._values["walletExact"], notify=dataChanged)
     bagActivity = Property("QVariantList", lambda self: self._values["bagActivity"], notify=dataChanged)
-    bagActivityHasMore = Property(bool, lambda self: self._values["bagActivityHasMore"], notify=dataChanged)
     providers = Property(
         "QVariantList", lambda self: self._values["providers"], notify=dataChanged
     )
@@ -599,7 +599,8 @@ class QmlViewModel(QObject):
             companionLevelText=f"{level_prefix} {progress}",
             companionEvolutionText=evolution_text,
             spriteUrl=_file_url(sprite_path),
-            wallet=self._exact_tokens(state.wallet),
+            wallet=compact_tokens(state.wallet),
+            walletExact=f"{self._exact_tokens(state.wallet)} {self._tr('tokens')}",
             rareCandyCount=int(state.inventory.get("rare_candy", 0)),
             mintCount=int(state.inventory.get("mint", 0)),
             shinyCharmActive=state.shiny_charm_active,
@@ -616,9 +617,8 @@ class QmlViewModel(QObject):
         self._values["shopItems"] = self._shop_rows()
 
     def _render_bag_activity(self) -> None:
-        limit = self._bag_activity_limit
         rows = []
-        for event in reversed(self.state.bag_activity[-limit:]):
+        for event in reversed(recent_bag_activity(self.state.bag_activity)):
             title = self._tr(
                 f"bag_activity_{event.kind}", item=self._tr(event.item), count=event.count,
             )
@@ -630,13 +630,16 @@ class QmlViewModel(QObject):
                 details.append(PROVIDER_LABELS.get(event.provider, event.provider))
             if event.window:
                 details.append(self._limit_name(event.window))
-            rows.append({"title": title, "detail": " · ".join(filter(None, details))})
+            rows.append({
+                "title": title,
+                "detail": " · ".join(filter(None, details)),
+                "icon": _ITEM_ICONS.get(event.item, "🥚"),
+                "received": event.kind == "received",
+            })
         self._values["bagActivity"] = rows
-        self._values["bagActivityHasMore"] = len(self.state.bag_activity) > limit
 
     @Slot()
-    def showEarlierBagActivity(self) -> None:
-        self._bag_activity_limit += 10
+    def refreshBagActivity(self) -> None:
         self._render_bag_activity()
         self.dataChanged.emit()
 
@@ -924,9 +927,9 @@ class QmlViewModel(QObject):
         wallet = self.state.wallet
         inventory = self.state.inventory
         definitions = (
-            ("item", "rare_candy", "rare_candy", "rare_candy_description", "🍬", RARE_CANDY_PRICE),
-            ("item", "mint", "mint", "mint_description", "🌿", MINT_PRICE),
-            ("item", "shiny_charm", "shiny_charm", "shiny_charm_description", "✨", SHINY_CHARM_PRICE),
+            ("item", "rare_candy", "rare_candy", "rare_candy_description", _ITEM_ICONS["rare_candy"], RARE_CANDY_PRICE),
+            ("item", "mint", "mint", "mint_description", _ITEM_ICONS["mint"], MINT_PRICE),
+            ("item", "shiny_charm", "shiny_charm", "shiny_charm_description", _ITEM_ICONS["shiny_charm"], SHINY_CHARM_PRICE),
             ("egg", "normal", "normal_egg", "normal_egg_description", "🥚", egg_price(None)),
             ("egg", "uncommon", "uncommon_egg", "uncommon_egg_description", "🔵", egg_price("uncommon")),
             ("egg", "rare", "rare_egg", "rare_egg_description", "🟣", egg_price("rare")),
@@ -935,12 +938,13 @@ class QmlViewModel(QObject):
         for kind, key, title_key, subtitle_key, icon, price in definitions:
             owned = key == "shiny_charm" and inventory.get("shiny_charm", 0) > 0
             disabled_reason = ""
+            details = [f"{self._exact_tokens(price)} {self._tr('tokens')}"]
             if kind == "egg" and self.state.mon is None:
                 disabled_reason = self._tr("egg_requires_companion")
             elif wallet < price and not owned:
                 missing = price - wallet
                 message = "shop_one_token_missing" if missing == 1 else "shop_tokens_missing"
-                disabled_reason = self._tr(message, count=self._exact_tokens(missing))
+                details.append(self._tr(message, count=self._exact_tokens(missing)))
             rows.append(
                 {
                     "kind": kind,
@@ -949,9 +953,10 @@ class QmlViewModel(QObject):
                     "subtitle": self._tr(subtitle_key),
                     "icon": icon,
                     "eggTier": key if kind == "egg" else "",
-                    "price": self._exact_tokens(price),
-                    "enabled": not owned and not disabled_reason,
+                    "price": compact_tokens(price),
+                    "enabled": not owned and not disabled_reason and wallet >= price,
                     "disabledReason": disabled_reason,
+                    "details": "\n".join(details),
                     "owned": owned,
                 }
             )
@@ -1044,6 +1049,13 @@ class QmlViewModel(QObject):
         if step < 0 and (not self._month_history or target < min(self._month_history)):
             return
         self._selected_month = target
+        self._rebuild_month_trend()
+        self.dataChanged.emit()
+
+    @Slot()
+    def showCurrentMonth(self) -> None:
+        self._pending_previous = False
+        self._selected_month = self._current_month
         self._rebuild_month_trend()
         self.dataChanged.emit()
 

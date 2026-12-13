@@ -190,6 +190,76 @@ Rectangle {
         }
     }
 
+    Popup {
+        id: bagActivityPopup
+        objectName: "bagActivityPopup"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(430, root.width - 32)
+        padding: 16
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onAboutToShow: appModel.refreshBagActivity()
+        Overlay.modal: Rectangle { color: "#80000000" }
+        background: Rectangle { color: root.panelColor; radius: 12; border.color: root.borderColor; border.width: 1 }
+        contentItem: ColumnLayout {
+            spacing: 9
+            Text { text: appModel.strings.bag_activity; color: root.textColor; font.pixelSize: 17; font.weight: Font.DemiBold }
+            Text { text: appModel.strings.bag_activity_period; color: root.mutedColor; font.pixelSize: 12 }
+            Text { visible: activityList.count === 0; text: appModel.strings.bag_activity_empty; color: root.mutedColor; font.pixelSize: 13 }
+            ListView {
+                id: activityList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, 280)
+                visible: count > 0
+                clip: true
+                model: appModel.bagActivity
+                ScrollBar.vertical: ScrollBar { }
+                delegate: Item {
+                    required property var modelData
+                    width: ListView.view.width
+                    height: eventRow.implicitHeight + 10
+                    RowLayout {
+                        id: eventRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+                        Text { text: modelData.icon; font.pixelSize: 18; Layout.preferredWidth: 24; horizontalAlignment: Text.AlignHCenter }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                text: modelData.title
+                                textFormat: Text.PlainText
+                                color: modelData.received ? (root.darkMode ? "#92e2b2" : "#187345") : root.dangerColor
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                            }
+                            Text {
+                                text: modelData.detail
+                                textFormat: Text.PlainText
+                                color: root.mutedColor
+                                font.pixelSize: 11
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                    }
+                }
+            }
+            AppButton {
+                Layout.alignment: Qt.AlignRight
+                text: appModel.strings.bag_activity_close
+                onClicked: bagActivityPopup.close()
+            }
+        }
+    }
+
     ActionPopup {
         id: useItemPopup
         objectName: "useItemPopup"
@@ -1177,7 +1247,19 @@ Rectangle {
             }
             Text { text: appModel.strings.wallet; color: root.mutedColor; font.pixelSize: 11 }
             Item { Layout.fillWidth: true }
-            Text { text: appModel.wallet; color: root.textColor; font.pixelSize: 15; font.weight: Font.DemiBold }
+            Text {
+                objectName: "walletAmount"
+                text: appModel.wallet
+                color: root.textColor
+                font.pixelSize: 15
+                font.weight: Font.DemiBold
+                activeFocusOnTab: true
+                Accessible.name: appModel.strings.wallet
+                Accessible.description: appModel.walletExact
+                FocusFrame { visible: parent.activeFocus }
+                HoverHandler { id: walletHover }
+                AppToolTip { requestedVisible: walletHover.hovered || parent.activeFocus; text: appModel.walletExact }
+            }
         }
     }
 
@@ -1663,17 +1745,37 @@ Rectangle {
                                                     background: Rectangle { radius: 4; color: parent.hovered ? root.panelAltColor : "transparent" }
                                                     contentItem: Text { text: parent.text; color: parent.enabled ? root.accentColor : root.mutedColor; opacity: parent.enabled ? 1 : 0.4; font: parent.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                                 }
-                                                Text {
-                                                    objectName: "trendMonthName"
+                                                Button {
+                                                    id: monthTitle
+                                                    objectName: "returnToCurrentMonth"
                                                     Layout.fillWidth: true
                                                     Layout.minimumWidth: 0
                                                     Layout.preferredWidth: 104
+                                                    implicitHeight: 19
+                                                    padding: 0
                                                     text: appModel.trendMonthLabel
-                                                    color: root.accentColor
-                                                    font.pixelSize: 12
-                                                    font.weight: Font.DemiBold
-                                                    horizontalAlignment: Text.AlignHCenter
-                                                    elide: Text.ElideRight
+                                                    enabled: appModel.trendCanNext
+                                                    Accessible.description: appModel.strings.trend_current_month
+                                                    onClicked: { root.trendHoveredIndex = -1; appModel.showCurrentMonth() }
+                                                    HoverHandler { id: monthHover; enabled: monthTitle.enabled; cursorShape: Qt.PointingHandCursor }
+                                                    background: Rectangle {
+                                                        radius: 4
+                                                        color: monthHover.hovered || monthTitle.visualFocus ? root.panelAltColor : "transparent"
+                                                    }
+                                                    contentItem: Text {
+                                                        objectName: "trendMonthName"
+                                                        text: monthTitle.text
+                                                        color: root.accentColor
+                                                        font.pixelSize: 12
+                                                        font.weight: Font.DemiBold
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        elide: Text.ElideRight
+                                                    }
+                                                    AppToolTip {
+                                                        requestedVisible: monthTitle.enabled && (monthHover.hovered || monthTitle.visualFocus)
+                                                        text: appModel.strings.trend_current_month
+                                                    }
                                                 }
                                                 Button {
                                                     objectName: "trendNextMonth"
@@ -2403,50 +2505,13 @@ Rectangle {
                             font.weight: Font.Medium
                         }
                     }
-                    Panel {
-                        objectName: "bagActivityPanel"
-                        Layout.fillWidth: true
+                    AppButton {
+                        objectName: "openBagActivity"
+                        Layout.alignment: Qt.AlignRight
                         Layout.leftMargin: 14
                         Layout.rightMargin: 14
-                        implicitHeight: activityLayout.implicitHeight + 20
-                        ColumnLayout {
-                            id: activityLayout
-                            anchors.fill: parent
-                            anchors.margins: 10
-                            spacing: 7
-                            Text { text: appModel.strings.bag_activity; color: root.textColor; font.pixelSize: 13; font.weight: Font.DemiBold }
-                            Text { visible: appModel.bagActivity.length === 0; text: appModel.strings.bag_activity_empty; color: root.mutedColor; font.pixelSize: 12 }
-                            Repeater {
-                                model: appModel.bagActivity
-                                delegate: ColumnLayout {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    Text {
-                                        text: modelData.title
-                                        textFormat: Text.PlainText
-                                        color: root.textColor
-                                        font.pixelSize: 13
-                                        Layout.fillWidth: true
-                                        wrapMode: Text.Wrap
-                                    }
-                                    Text {
-                                        text: modelData.detail
-                                        textFormat: Text.PlainText
-                                        color: root.mutedColor
-                                        font.pixelSize: 11
-                                        Layout.fillWidth: true
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
-                            }
-                            AppButton {
-                                visible: appModel.bagActivityHasMore
-                                text: appModel.strings.bag_activity_more
-                                accessibleName: text
-                                onClicked: appModel.showEarlierBagActivity()
-                            }
-                        }
+                        text: appModel.strings.bag_activity
+                        onClicked: bagActivityPopup.open()
                     }
                     Item { Layout.preferredHeight: 4 }
                 }
@@ -2470,10 +2535,22 @@ Rectangle {
                         Repeater {
                             model: appModel.shopItems
                             Panel {
+                                id: shopCard
                                 required property var modelData
+                                objectName: "shopCard-" + modelData.key
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Layout.preferredHeight: modelData.disabledReason.length ? 192 : 172
+                                activeFocusOnTab: !modelData.enabled
+                                Accessible.name: modelData.title
+                                Accessible.description: modelData.details
+                                HoverHandler { id: shopHover }
+                                FocusFrame { visible: shopCard.activeFocus }
+                                AppToolTip {
+                                    parent: buyButton
+                                    requestedVisible: shopHover.hovered || shopCard.activeFocus || buyButton.visualFocus
+                                    text: modelData.details
+                                }
                                 ColumnLayout {
                                     anchors.fill: parent
                                     anchors.margins: 12
@@ -2520,6 +2597,7 @@ Rectangle {
                                     Text { visible: modelData.disabledReason.length > 0; text: modelData.disabledReason; color: root.mutedColor; font.pixelSize: 10; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                     Item { Layout.fillHeight: true }
                                     AppButton {
+                                        id: buyButton
                                         Layout.fillWidth: true
                                         text: modelData.owned ? appModel.strings.already_active : modelData.price + " " + appModel.strings.tokens
                                         accessibleName: root.format(appModel.strings.buy, {title: modelData.title, price: text})

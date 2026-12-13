@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +70,19 @@ class BagEvent:
     tokens: int = 0
     provider: str = ""
     window: str = ""
+
+
+def recent_bag_activity(events: list[BagEvent]) -> list[BagEvent]:
+    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    recent = []
+    for event in events:
+        try:
+            recorded = datetime.fromisoformat(event.recorded_at).astimezone(timezone.utc)
+        except (ValueError, TypeError):
+            continue
+        if recorded >= cutoff:
+            recent.append(event)
+    return recent
 
 
 @dataclass(slots=True)
@@ -283,7 +296,7 @@ class StateStore:
                 language=str(raw.get("language", "en")),
                 claimed_limit_windows=[str(v) for v in raw.get("claimed_limit_windows", [])],
                 candy_feature_seeded=bool(raw.get("candy_feature_seeded", False)),
-                bag_activity=[BagEvent(**event) for event in raw.get("bag_activity", [])],
+                bag_activity=recent_bag_activity([BagEvent(**event) for event in raw.get("bag_activity", [])]),
             )
             for key in ("rare_candy", "mint", "shiny_charm"):
                 state.inventory.setdefault(key, 0)
@@ -295,6 +308,7 @@ class StateStore:
     @staticmethod
     def serialize_state(state: GameState) -> str:
         payload = asdict(state)
+        payload["bag_activity"] = [asdict(event) for event in recent_bag_activity(state.bag_activity)]
         if payload["mon"] is not None:
             # Older releases reject unknown fields inside "mon" and load a new game.
             # They safely ignore unknown fields at the top level.
@@ -573,6 +587,7 @@ def _record_bag_event(
     state: GameState, kind: str, item: str, count: int = 1, *,
     tokens: int = 0, provider: str = "", window: str = "",
 ) -> None:
+    state.bag_activity = recent_bag_activity(state.bag_activity)
     state.bag_activity.append(BagEvent(
         datetime.now().astimezone().isoformat(), kind, item, count, tokens, provider, window,
     ))
