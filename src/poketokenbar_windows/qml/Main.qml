@@ -234,9 +234,18 @@ Rectangle {
                             Text {
                                 text: modelData.title
                                 textFormat: Text.PlainText
-                                color: modelData.received ? (root.darkMode ? "#92e2b2" : "#187345") : root.dangerColor
+                                color: modelData.gained ? (root.darkMode ? "#92e2b2" : "#187345") : root.dangerColor
                                 font.pixelSize: 13
                                 font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                            }
+                            Text {
+                                visible: modelData.spent.length > 0
+                                text: modelData.spent
+                                textFormat: Text.PlainText
+                                color: root.dangerColor
+                                font.pixelSize: 12
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
                             }

@@ -619,22 +619,21 @@ class QmlViewModel(QObject):
     def _render_bag_activity(self) -> None:
         rows = []
         for event in reversed(recent_bag_activity(self.state.bag_activity)):
-            title = self._tr(
-                f"bag_activity_{event.kind}", item=self._tr(event.item), count=event.count,
-            )
+            gained = event.kind != "used"
+            sign = "+" if gained else "−"
+            item_key = "rare_candy_plural" if event.item == "rare_candy" and event.count > 1 else event.item
             date_label = display_saved_date(event.recorded_at, self._language(), include_time=True)
             details = [date_label]
-            if event.tokens:
-                details.append(f"{self._exact_tokens(event.tokens)} {self._tr('tokens')}")
             if event.provider:
                 details.append(PROVIDER_LABELS.get(event.provider, event.provider))
             if event.window:
                 details.append(self._limit_name(event.window))
             rows.append({
-                "title": title,
+                "title": f"{sign}{self._exact_tokens(event.count)} {self._tr(item_key)}",
+                "spent": f"−{self._exact_tokens(event.tokens)} {self._tr('tokens')}" if event.tokens else "",
                 "detail": " · ".join(filter(None, details)),
                 "icon": _ITEM_ICONS.get(event.item, "🥚"),
-                "received": event.kind == "received",
+                "gained": gained,
             })
         self._values["bagActivity"] = rows
 

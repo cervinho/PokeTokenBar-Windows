@@ -346,15 +346,21 @@ class UITests(unittest.TestCase):
         state.bag_activity = [
             BagEvent(expired, "used", "mint", 1),
             BagEvent((now - timedelta(days=6)).isoformat(), "received", "rare_candy", 1),
+            BagEvent((now - timedelta(days=2)).isoformat(), "bought", "mint", 1, tokens=100_000_000),
             BagEvent((now - timedelta(days=1)).isoformat(), "used", "rare_candy", 3),
         ]
         model = QmlViewModel(state, self.settings, FakeUIAPI())
-        self.assertEqual(len(model.bagActivity), 2)
-        self.assertEqual(model.bagActivity[0]["title"], "Uso · Caramelo Raro ×3")
-        self.assertEqual(model.bagActivity[0]["detail"], f"{now - timedelta(days=1):%d/%m/%Y %H:%M}")
-        self.assertEqual(model.bagActivity[0]["icon"], "🍬")
-        self.assertFalse(model.bagActivity[0]["received"])
-        self.assertTrue(model.bagActivity[1]["received"])
+        used, bought, received = model.bagActivity
+        self.assertEqual(used["title"], "−3 Caramelos Raros")
+        self.assertEqual(used["detail"], f"{now - timedelta(days=1):%d/%m/%Y %H:%M}")
+        self.assertEqual(used["icon"], "🍬")
+        self.assertFalse(used["gained"])
+        self.assertEqual(bought["title"], "+1 Menta")
+        self.assertTrue(bought["gained"])
+        self.assertEqual(bought["spent"], "−100.000.000 tokens")
+        self.assertEqual(received["title"], "+1 Caramelo Raro")
+        self.assertTrue(received["gained"])
+        self.assertEqual(received["spent"], "")
         self.assertNotIn(expired, StateStore.serialize_state(state))
 
     def test_exact_purchase_shortfall_and_individual_reset_expiries(self):
