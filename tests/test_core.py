@@ -458,6 +458,21 @@ class StateTests(unittest.TestCase):
 
 
 class WindowsIntegrationTests(unittest.TestCase):
+    def test_isolated_profile_never_accesses_the_shared_login_registration(self):
+        import winreg
+
+        with (
+            patch.dict(os.environ, {"PTB_STATE_DIR": "C:/TestProfile"}),
+            patch.object(winreg, "OpenKey") as read,
+            patch.object(winreg, "CreateKeyEx") as write,
+        ):
+            self.assertFalse(windows_module.autostart_enabled())
+            windows_module.set_autostart(True)
+            windows_module.set_autostart(False)
+            windows_module.refresh_autostart_registration()
+            read.assert_not_called()
+            write.assert_not_called()
+
     def test_short_display_name_preserves_stable_windows_identity(self):
         self.assertEqual(APP_NAME, "PokeTokenBar")
         self.assertEqual(REGISTRY_VALUE_NAME, "PokeTokenBar Windows")

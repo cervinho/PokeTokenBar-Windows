@@ -70,7 +70,7 @@ from .state import GameState, companion_progress_percent, owned_representative_o
 from .usage import PROVIDER_LABELS, scan_month_history
 from .updates import UpdateState
 from .version import build_identity
-from .windows import APP_NAME, autostart_enabled, set_autostart
+from .windows import APP_NAME, autostart_enabled, is_isolated_profile, set_autostart
 
 
 _WINDOWS_SNAP_STYLE = 0x00040000 | 0x00010000  # WS_THICKFRAME | WS_MAXIMIZEBOX
@@ -503,6 +503,7 @@ class QmlViewModel(QObject):
     autostart = Property(
         bool, lambda self: self._values["autostart"], notify=dataChanged
     )
+    isolatedProfile = Property(bool, lambda self: is_isolated_profile(), constant=True)
 
     def _refresh_dark_mode(self) -> None:
         theme = str(self._values["theme"])

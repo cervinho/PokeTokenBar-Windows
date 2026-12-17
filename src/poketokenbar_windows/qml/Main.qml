@@ -1481,7 +1481,7 @@ Rectangle {
                         spacing: 7
                         PokeBall { objectName: "brandMark"; Layout.preferredWidth: 25; Layout.preferredHeight: 25 }
                         Text {
-                            text: "PokeTokenBar"
+                            text: appModel.isolatedProfile ? "PokeTokenBar · " + appModel.strings.test_profile : "PokeTokenBar"
                             color: root.textColor
                             font.pixelSize: 15
                             font.weight: Font.DemiBold
@@ -2693,7 +2693,7 @@ Rectangle {
                                         onActivated: appModel.setLanguage(model[currentIndex].key)
                                     }
                                 }
-                                ToggleRow { label: appModel.strings.start_windows; detail: appModel.strings.start_windows_help; checked: appModel.autostart; onChanged: value => appModel.setAutostart(value) }
+                                ToggleRow { visible: !appModel.isolatedProfile; label: appModel.strings.start_windows; detail: appModel.strings.start_windows_help; checked: appModel.autostart; onChanged: value => appModel.setAutostart(value) }
                             }
                         }
 

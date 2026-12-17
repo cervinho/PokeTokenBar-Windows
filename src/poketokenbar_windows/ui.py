@@ -148,7 +148,7 @@ from .state import (
     use_item,
 )
 from .usage import PROVIDER_LABELS, scan_all
-from .windows import APP_NAME, apply_native_window_icon, autostart_enabled, cache_dir, set_autostart, state_dir
+from .windows import APP_NAME, apply_native_window_icon, autostart_enabled, cache_dir, is_isolated_profile, set_autostart, state_dir
 
 
 @dataclass(slots=True)
@@ -168,7 +168,7 @@ class RefreshResult:
 
 def application_settings() -> QSettings:
     """Use an isolated INI backend for QA while preserving production registry settings."""
-    if os.environ.get("PTB_STATE_DIR", "").strip():
+    if is_isolated_profile():
         path = state_dir() / "settings.ini"
         path.parent.mkdir(parents=True, exist_ok=True)
         settings = QSettings(str(path), QSettings.Format.IniFormat)
@@ -1006,6 +1006,7 @@ class MainWindow(QMainWindow):
         general_layout.addLayout(row)
 
         self.autostart_check = QCheckBox("Start automatically after login")
+        self.autostart_check.setVisible(not is_isolated_profile())
         self.autostart_check.setChecked(_autostart_enabled())
         self.autostart_check.toggled.connect(self._toggle_autostart)
         general_layout.addWidget(self.autostart_check)
