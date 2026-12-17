@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +62,30 @@ class CatchRecord:
 
 
 @dataclass(slots=True)
+class BagEvent:
+    recorded_at: str
+    kind: str
+    item: str
+    count: int
+    tokens: int = 0
+    provider: str = ""
+    window: str = ""
+
+
+def recent_bag_activity(events: list[BagEvent]) -> list[BagEvent]:
+    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    recent = []
+    for event in events:
+        try:
+            recorded = datetime.fromisoformat(event.recorded_at).astimezone(timezone.utc)
+        except (ValueError, TypeError):
+            continue
+        if recorded >= cutoff:
+            recent.append(event)
+    return recent
+
+
+@dataclass(slots=True)
 class GameState:
     version: int = STATE_VERSION
     egg_usage: int = 0
@@ -80,6 +104,7 @@ class GameState:
     language: str = "en"
     claimed_limit_windows: list[str] = field(default_factory=list)
     candy_feature_seeded: bool = False
+    bag_activity: list[BagEvent] = field(default_factory=list)
 
     @property
     def wallet(self) -> int:
@@ -271,6 +296,7 @@ class StateStore:
                 language=str(raw.get("language", "en")),
                 claimed_limit_windows=[str(v) for v in raw.get("claimed_limit_windows", [])],
                 candy_feature_seeded=bool(raw.get("candy_feature_seeded", False)),
+                bag_activity=recent_bag_activity([BagEvent(**event) for event in raw.get("bag_activity", [])]),
             )
             for key in ("rare_candy", "mint", "shiny_charm"):
                 state.inventory.setdefault(key, 0)
@@ -282,6 +308,7 @@ class StateStore:
     @staticmethod
     def serialize_state(state: GameState) -> str:
         payload = asdict(state)
+        payload["bag_activity"] = [asdict(event) for event in recent_bag_activity(state.bag_activity)]
         if payload["mon"] is not None:
             # Older releases reject unknown fields inside "mon" and load a new game.
             # They safely ignore unknown fields at the top level.
@@ -556,6 +583,16 @@ def plan_rare_candy_use(state: GameState, requested: int) -> RareCandyPlan | Non
     )
 
 
+def _record_bag_event(
+    state: GameState, kind: str, item: str, count: int = 1, *,
+    tokens: int = 0, provider: str = "", window: str = "",
+) -> None:
+    state.bag_activity = recent_bag_activity(state.bag_activity)
+    state.bag_activity.append(BagEvent(
+        datetime.now().astimezone().isoformat(), kind, item, count, tokens, provider, window,
+    ))
+
+
 def buy_item(state: GameState, item: str) -> tuple[bool, str]:
     prices = {"rare_candy": RARE_CANDY_PRICE, "mint": MINT_PRICE, "shiny_charm": SHINY_CHARM_PRICE}
     if item not in prices:
@@ -567,6 +604,7 @@ def buy_item(state: GameState, item: str) -> tuple[bool, str]:
         return False, "Not enough tokens"
     state.spent_tokens += price
     state.inventory[item] = state.inventory.get(item, 0) + 1
+    _record_bag_event(state, "bought", item, tokens=price)
     return True, "Purchased"
 
 
@@ -585,6 +623,7 @@ def use_item(
         events = apply_usage(
             state, plan.count * RARE_CANDY_XP, api, carry_after_graduation=False
         )
+        _record_bag_event(state, "used", item, plan.count)
         message = "Rare Candy used" if plan.count == 1 else f"Rare Candy used:{plan.count}"
         return True, message, events
     if item == "mint":
@@ -596,6 +635,7 @@ def use_item(
         state.inventory[item] -= 1
         if state.catches:
             state.catches[-1].nature = state.mon.nature
+        _record_bag_event(state, "used", item)
         return True, "Nature changed", []
     return False, "Passive items cannot be used", []
 
@@ -627,6 +667,7 @@ def buy_egg(state: GameState, tier: str | None) -> tuple[bool, str]:
     state.egg_usage = 0
     state.egg_tier = tier
     normalize_representative(state)
+    _record_bag_event(state, "bought", f"{tier or 'normal'}_egg", tokens=price)
     return True, "Fresh egg ready"
 
 
@@ -691,6 +732,7 @@ def apply_limit_rewards(state: GameState, limits: dict[str, Any]) -> list[str]:
         )
         count = 5 if weekly else 1
         state.inventory["rare_candy"] = state.inventory.get("rare_candy", 0) + count
+        _record_bag_event(state, "received", "rare_candy", count, provider=provider, window=window.label)
         active_claims.add(key)
         grants.append(f"candy:{count}:{provider}:{window.label}")
     state.claimed_limit_windows = sorted(key for _, _, key in at_cap)

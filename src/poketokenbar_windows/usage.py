@@ -5,13 +5,15 @@ import json
 import math
 import os
 import sqlite3
+from calendar import monthrange
 from collections.abc import Iterable, Iterator
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from .models import ProviderUsage, UsageEntry, UsageSnapshot
 from .pricing import cost_for
+from .usage_history import DailyUsage, update_usage_archive
 from .windows import (
     claude_desktop_roots,
 )
@@ -767,14 +769,29 @@ def month_daily_cost_series(entries: list[UsageEntry], now: datetime) -> list[fl
     return totals
 
 
-def scan_month_history(now: datetime | None = None) -> dict[str, tuple[list[int], list[float]]]:
-    """Scan local logs once on demand, then group historical usage by local month."""
-    from calendar import monthrange
-    from collections import defaultdict
+def _group_months(daily: DailyUsage) -> dict[str, tuple[list[int], list[float]]]:
+    history: dict[str, tuple[list[int], list[float]]] = {}
+    for (day_key, _), (tokens, cost) in daily.items():
+        month_key = day_key[:7]
+        day = date.fromisoformat(day_key)
+        if month_key not in history:
+            length = monthrange(day.year, day.month)[1]
+            history[month_key] = ([0] * length, [0.0] * length)
+        month_tokens, month_costs = history[month_key]
+        month_tokens[day.day - 1] += tokens
+        month_costs[day.day - 1] += cost
+    return history
+
+
+def scan_month_history(
+    now: datetime | None = None, *, archive_path: Path | None = None
+) -> dict[str, tuple[list[int], list[float]]]:
+    """Backfill daily totals from available local logs and return the archived months."""
 
     now = now or _now_local()
     since = datetime(2000, 1, 1).astimezone()
-    entries_by_month: dict[str, list[UsageEntry]] = defaultdict(list)
+    today = now.astimezone().date()
+    daily: DailyUsage = {}
     for provider, scanner in SCANNERS.items():
         try:
             if provider == "cursor":
@@ -786,22 +803,21 @@ def scan_month_history(now: datetime | None = None) -> dict[str, tuple[list[int]
             continue
         for entry in entries:
             day = entry.date.astimezone().date()
-            if entry.total_tokens > 0 and day <= now.astimezone().date() and day.year >= 2000:
-                entries_by_month[f"{day.year:04d}-{day.month:02d}"].append(entry)
-    history = {}
-    for key, entries in entries_by_month.items():
-        year, month = map(int, key.split("-"))
-        tokens = [0] * monthrange(year, month)[1]
-        costs = [0.0] * len(tokens)
-        for entry in entries:
-            offset = entry.date.astimezone().day - 1
-            tokens[offset] += entry.total_tokens
-            costs[offset] += _entry_cost(entry)
-        history[key] = (tokens, costs)
-    return history
+            if entry.total_tokens > 0 and day <= today and day.year >= 2000:
+                key = (day.isoformat(), provider)
+                tokens, cost = daily.get(key, (0, 0.0))
+                daily[key] = (tokens + entry.total_tokens, cost + _entry_cost(entry))
+    if archive_path is not None:
+        try:
+            daily = update_usage_archive(archive_path, daily, through=today)
+        except sqlite3.Error:
+            pass  # The current logs remain available when the archive cannot be opened.
+    return _group_months(daily)
 
 
-def scan_all(now: datetime | None = None) -> tuple[UsageSnapshot, dict[str, str]]:
+def scan_all(
+    now: datetime | None = None, *, archive_path: Path | None = None
+) -> tuple[UsageSnapshot, dict[str, str]]:
     now = now or _now_local()
     today, week, month, block = _period_starts(now)
     errors: dict[str, str] = {}
@@ -841,4 +857,18 @@ def scan_all(now: datetime | None = None) -> tuple[UsageSnapshot, dict[str, str]
                 usage.today_tokens += entry.total_tokens
                 usage.today_cost += entry_cost
         providers[provider] = usage
-    return UsageSnapshot(providers=providers, scanned_at=now), errors
+    snapshot = UsageSnapshot(providers=providers, scanned_at=now)
+    if archive_path is not None:
+        daily = {
+            (today.date().replace(day=index).isoformat(), provider): (tokens, cost)
+            for provider, usage in providers.items()
+            for index, (tokens, cost) in enumerate(zip(usage.month_daily, usage.month_daily_cost), 1)
+            if tokens > 0
+        }
+        try:
+            archived = update_usage_archive(archive_path, daily, through=today.date(), since=month.date())
+        except sqlite3.Error as exc:
+            errors["usage_history"] = f"{type(exc).__name__}: {exc}"
+        else:
+            snapshot.archived_month = _group_months(archived).get(today.date().isoformat()[:7])
+    return snapshot, errors

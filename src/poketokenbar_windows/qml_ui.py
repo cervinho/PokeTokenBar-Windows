@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 from bisect import bisect_right
-from calendar import monthrange
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +21,7 @@ from .formatting import (
     LIMIT_TIME_MODE_KEY,
     DEFAULT_LIMIT_TIME_MODE,
     compact_tokens,
+    display_saved_date,
     format_limit_countdown,
     format_limit_datetime,
     limit_display_percent,
@@ -66,14 +66,15 @@ from .pokemon import (
     PokeAPIClient,
     egg_price,
 )
-from .state import GameState, companion_progress_percent, owned_representative_options, plan_rare_candy_use
+from .state import GameState, companion_progress_percent, owned_representative_options, plan_rare_candy_use, recent_bag_activity
 from .usage import PROVIDER_LABELS, scan_month_history
 from .updates import UpdateState
 from .version import build_identity
-from .windows import APP_NAME, autostart_enabled, set_autostart
+from .windows import APP_NAME, autostart_enabled, is_isolated_profile, set_autostart
 
 
 _WINDOWS_SNAP_STYLE = 0x00040000 | 0x00010000  # WS_THICKFRAME | WS_MAXIMIZEBOX
+_ITEM_ICONS = {"rare_candy": "🍬", "mint": "🌿", "shiny_charm": "✨"}
 
 
 def _enable_windows_snap(hwnd: int) -> bool:
@@ -212,7 +213,8 @@ class QmlViewModel(QObject):
             "todayCost": "—",
             "weekTokens": "—",
             "weekCost": "—",
-            "wallet": compact_tokens(state.wallet),
+            "wallet": "",
+            "walletExact": "",
             "providers": [],
             "monthTrend": [],
             "trendMonthLabel": "",
@@ -236,6 +238,7 @@ class QmlViewModel(QObject):
             "dexShinyOnly": False,
             "dexShinyCount": 0,
             "catches": [],
+            "bagActivity": [],
             "shopItems": [],
             "rareCandyCount": 0,
             "rareCandyXp": compact_tokens(RARE_CANDY_XP),
@@ -361,6 +364,8 @@ class QmlViewModel(QObject):
     )
     weekCost = Property(str, lambda self: self._values["weekCost"], notify=dataChanged)
     wallet = Property(str, lambda self: self._values["wallet"], notify=dataChanged)
+    walletExact = Property(str, lambda self: self._values["walletExact"], notify=dataChanged)
+    bagActivity = Property("QVariantList", lambda self: self._values["bagActivity"], notify=dataChanged)
     providers = Property(
         "QVariantList", lambda self: self._values["providers"], notify=dataChanged
     )
@@ -498,6 +503,7 @@ class QmlViewModel(QObject):
     autostart = Property(
         bool, lambda self: self._values["autostart"], notify=dataChanged
     )
+    isolatedProfile = Property(bool, lambda self: is_isolated_profile(), constant=True)
 
     def _refresh_dark_mode(self) -> None:
         theme = str(self._values["theme"])
@@ -521,6 +527,10 @@ class QmlViewModel(QObject):
 
     def _tr(self, key: str, **values: Any) -> str:
         return translated_text(self._language(), key, **values)
+
+    def _exact_tokens(self, count: int) -> str:
+        number = f"{count:,}"
+        return number if self._language() == "en" else number.replace(",", ".")
 
     def _event_text(
         self,
@@ -591,6 +601,7 @@ class QmlViewModel(QObject):
             companionEvolutionText=evolution_text,
             spriteUrl=_file_url(sprite_path),
             wallet=compact_tokens(state.wallet),
+            walletExact=f"{self._exact_tokens(state.wallet)} {self._tr('tokens')}",
             rareCandyCount=int(state.inventory.get("rare_candy", 0)),
             mintCount=int(state.inventory.get("mint", 0)),
             shinyCharmActive=state.shiny_charm_active,
@@ -603,7 +614,38 @@ class QmlViewModel(QObject):
         self._values["collection"] = self._collection_rows()
         self._refresh_dex_rows()
         self._values["catches"] = self._catch_rows()
+        self._render_bag_activity()
         self._values["shopItems"] = self._shop_rows()
+
+    def _render_bag_activity(self) -> None:
+        rows = []
+        for event in reversed(recent_bag_activity(self.state.bag_activity)):
+            gained = event.kind != "used"
+            sign = "+" if gained else "−"
+            item_key = "rare_candy_plural" if event.item == "rare_candy" and event.count > 1 else event.item
+            date_label = display_saved_date(event.recorded_at, self._language(), include_time=True)
+            details = [date_label]
+            if event.provider:
+                details.append(PROVIDER_LABELS.get(event.provider, event.provider))
+            if event.window:
+                details.append(self._limit_name(event.window))
+            rows.append({
+                "title": f"{sign}{self._exact_tokens(event.count)} {self._tr(item_key)}",
+                "spent": f"−{self._exact_tokens(event.tokens)} {self._tr('tokens')}" if event.tokens else "",
+                "detail": " · ".join(filter(None, details)),
+                "icon": _ITEM_ICONS.get(event.item, "🥚"),
+                "gained": gained,
+            })
+        self._values["bagActivity"] = rows
+
+    @Slot()
+    def refreshBagActivity(self) -> None:
+        self._render_bag_activity()
+        self.dataChanged.emit()
+
+    def _limit_name(self, label: str) -> str:
+        translation = {"5-hour": "limit_5_hour", "weekly": "limit_weekly"}.get(label.lower())
+        return self._tr(translation) if translation else label
 
     def _collection_rows(self) -> list[dict[str, Any]]:
         selected_id = self.state.representative_species_id
@@ -860,7 +902,11 @@ class QmlViewModel(QObject):
                 {
                     "name": self.api.localized_name(display_id, self._language()),
                     "number": f"#{display_id:03d}",
-                    "meta": f"{self._tr(catch.rarity)} · {localized_nature(catch.nature, self._language())} · {catch.caught_at[:10]}",
+                    "meta": " · ".join(filter(None, (
+                        self._tr(catch.rarity),
+                        localized_nature(catch.nature, self._language()),
+                        display_saved_date(catch.caught_at, self._language()),
+                    ))),
                     "shiny": bool(catch.is_shiny),
                     "current": is_current,
                     "released": is_released,
@@ -881,9 +927,9 @@ class QmlViewModel(QObject):
         wallet = self.state.wallet
         inventory = self.state.inventory
         definitions = (
-            ("item", "rare_candy", "rare_candy", "rare_candy_description", "🍬", RARE_CANDY_PRICE),
-            ("item", "mint", "mint", "mint_description", "🌿", MINT_PRICE),
-            ("item", "shiny_charm", "shiny_charm", "shiny_charm_description", "✨", SHINY_CHARM_PRICE),
+            ("item", "rare_candy", "rare_candy", "rare_candy_description", _ITEM_ICONS["rare_candy"], RARE_CANDY_PRICE),
+            ("item", "mint", "mint", "mint_description", _ITEM_ICONS["mint"], MINT_PRICE),
+            ("item", "shiny_charm", "shiny_charm", "shiny_charm_description", _ITEM_ICONS["shiny_charm"], SHINY_CHARM_PRICE),
             ("egg", "normal", "normal_egg", "normal_egg_description", "🥚", egg_price(None)),
             ("egg", "uncommon", "uncommon_egg", "uncommon_egg_description", "🔵", egg_price("uncommon")),
             ("egg", "rare", "rare_egg", "rare_egg_description", "🟣", egg_price("rare")),
@@ -891,6 +937,14 @@ class QmlViewModel(QObject):
         rows = []
         for kind, key, title_key, subtitle_key, icon, price in definitions:
             owned = key == "shiny_charm" and inventory.get("shiny_charm", 0) > 0
+            disabled_reason = ""
+            details = [f"{self._exact_tokens(price)} {self._tr('tokens')}"]
+            if kind == "egg" and self.state.mon is None:
+                disabled_reason = self._tr("egg_requires_companion")
+            elif wallet < price and not owned:
+                missing = price - wallet
+                message = "shop_one_token_missing" if missing == 1 else "shop_tokens_missing"
+                details.append(self._tr(message, count=self._exact_tokens(missing)))
             rows.append(
                 {
                     "kind": kind,
@@ -900,8 +954,9 @@ class QmlViewModel(QObject):
                     "icon": icon,
                     "eggTier": key if kind == "egg" else "",
                     "price": compact_tokens(price),
-                    "enabled": wallet >= price and not owned and not (kind == "egg" and self.state.mon is None),
-                    "disabledReason": self._tr("egg_requires_companion") if kind == "egg" and self.state.mon is None else "",
+                    "enabled": not owned and not disabled_reason and wallet >= price,
+                    "disabledReason": disabled_reason,
+                    "details": "\n".join(details),
                     "owned": owned,
                 }
             )
@@ -923,41 +978,46 @@ class QmlViewModel(QObject):
             return
         language = self._values["language"]
         year, month = map(int, self._selected_month.split("-"))
+        history = self._month_history or {}
+        earliest = min(history, default=self._current_month)
         is_current = self._selected_month == self._current_month
         if is_current:
-            tokens = self._snapshot.month_daily
-            costs = self._snapshot.month_daily_cost
+            tokens, costs = self._snapshot.archived_month or (self._snapshot.month_daily, self._snapshot.month_daily_cost)
             today_day = self._snapshot.scanned_at.astimezone().day if self._snapshot.scanned_at else len(tokens)
+            backfill = history.get(self._current_month)
+            if backfill and sum(backfill[0]) > sum(tokens):
+                tokens, costs = backfill
+            tokens, costs = tokens[:today_day], costs[:today_day]
         else:
-            tokens, costs = (self._month_history or {}).get(
-                self._selected_month, ([0] * monthrange(year, month)[1], [])
-            )
+            tokens, costs = history.get(self._selected_month, ([], []))
             today_day = -1
+        first_day = 1
+        if self._selected_month == earliest:
+            first_day = next((day for day, value in enumerate(tokens, 1) if value > 0), len(tokens) + 1)
         days = len(tokens)
         peak = max(tokens, default=0)
         rows = []
-        for index, value in enumerate(tokens):
-            day = index + 1
-            date_label = QLocale({"en": "en_US", "es": "es_ES", "gl": "gl_ES"}.get(language, "en_US")).toString(
-                QDate(year, month, day), "ddd d MMM"
-            )
-            caption = self._tr("trend_day", day=date_label, tokens=compact_tokens(value))
-            if index < len(costs) and costs[index] > 0:
-                caption += f" · ${costs[index]:,.2f}"
+        locale = QLocale({"en": "en_US", "es": "es_ES", "gl": "gl_ES"}.get(language, "en_US"))
+        for day in range(first_day, days + 1):
+            value = tokens[day - 1]
+            date_label = locale.toString(QDate(year, month, day), "ddd d MMM")
+            caption = self._tr("trend_day", day=date_label, tokens=self._exact_tokens(value))
+            if day <= len(costs) and costs[day - 1] > 0:
+                caption += f" · ${costs[day - 1]:,.2f}"
             rows.append({
                 "day": day, "tokens": value,
                 "barHeight": max(1.5, round(value * 34 / peak)) if peak else 1.5,
-                "label": str(day) if day == 1 or day == today_day or (
+                "label": str(day) if day == first_day or day == today_day or (
                     not is_current and day == days
                 ) or (
-                    day % 7 == 0 and abs(day - (today_day if is_current else days)) > 3
+                    day % 7 == 0 and day - first_day > 3
+                    and abs(day - (today_day if is_current else days)) > 3
                 ) else "",
                 "weekend": datetime(year, month, day).weekday() >= 5,
                 "today": day == today_day,
                 "empty": value == 0,
                 "caption": caption,
             })
-        locale = QLocale({"en": "en_US", "es": "es_ES", "gl": "gl_ES"}.get(language, "en_US"))
         month_label = locale.monthName(month, QLocale.FormatType.LongFormat)
         self._values["monthTrend"] = rows
         self._values["trendMonthLabel"] = f"{month_label.capitalize()} {year}"
@@ -965,7 +1025,6 @@ class QmlViewModel(QObject):
         self._values["trendMonthCost"] = f"${sum(costs):,.2f}"
         self._values["trendCaption"] = rows[-1]["caption"] if rows else self._tr("trend_no_data")
         self._values["trendPeak"] = self._tr("trend_peak", tokens=compact_tokens(peak))
-        earliest = min(self._month_history) if self._month_history else self._current_month
         self._values["trendCanPrevious"] = (
             not self._values["trendLoading"] and (
                 self._month_history is None or self._selected_month > earliest
@@ -990,6 +1049,13 @@ class QmlViewModel(QObject):
         if step < 0 and (not self._month_history or target < min(self._month_history)):
             return
         self._selected_month = target
+        self._rebuild_month_trend()
+        self.dataChanged.emit()
+
+    @Slot()
+    def showCurrentMonth(self) -> None:
+        self._pending_previous = False
+        self._selected_month = self._current_month
         self._rebuild_month_trend()
         self.dataChanged.emit()
 
@@ -1100,15 +1166,7 @@ class QmlViewModel(QObject):
                         "kind": "window",
                         "provider": provider_name,
                         "plan": provider_limits.plan or "",
-                        "label": (
-                            self._tr("limit_5_hour")
-                            if window.label.lower() == "5-hour"
-                            else (
-                                self._tr("limit_weekly")
-                                if window.label.lower() == "weekly"
-                                else window.label
-                            )
-                        ),
+                        "label": self._limit_name(window.label),
                         "percent": round(limit_display_percent(used, display_mode)),
                         "percentText": (
                             f"{round(limit_display_percent(used, display_mode))}% "
@@ -1116,6 +1174,7 @@ class QmlViewModel(QObject):
                         ),
                         "reset": reset,
                         "forecast": forecast_text,
+                        "details": "",
                         "urgency": urgency,
                     }
                 )
@@ -1134,6 +1193,21 @@ class QmlViewModel(QObject):
                     )
                 else:
                     summary += " · " + self._tr("expiry_unknown")
+                credits = sorted(
+                    provider_limits.reset_credits,
+                    key=lambda credit: credit.expires_at.timestamp() if credit.expires_at else float("inf"),
+                )
+                details = []
+                for credit in credits[:count]:
+                    label = credit.title or self._tr("reset_credit")
+                    expiry_text = self._tr("expiry_unknown")
+                    if credit.expires_at:
+                        local_expiry = credit.expires_at.astimezone().isoformat()
+                        day = display_saved_date(local_expiry, self._language(), include_time=True)
+                        expiry_text = f"{self._tr('expires')} {day}"
+                    details.append(f"{label} · {expiry_text}")
+                if len(details) < count:
+                    details.append(self._tr("reset_details_unavailable", count=count - len(details)))
                 limits.append(
                     {
                         "kind": "credit",
@@ -1144,6 +1218,7 @@ class QmlViewModel(QObject):
                         "percentText": "",
                         "reset": "",
                         "forecast": "",
+                        "details": "\n".join(details) if count > 1 else "",
                         "urgency": limit_reset_urgency(provider_limits, now),
                     }
                 )
@@ -1502,7 +1577,9 @@ class QmlMainWindow(QMainWindow):
     buy_item_requested = Signal(str)
     buy_egg_requested = Signal(object)
 
-    def __init__(self, state: GameState, settings: QSettings, api: PokeAPIClient):
+    def __init__(
+        self, state: GameState, settings: QSettings, api: PokeAPIClient, *, archive_path: Path | None = None
+    ):
         super().__init__()
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self.setWindowTitle(APP_NAME)
@@ -1519,6 +1596,8 @@ class QmlMainWindow(QMainWindow):
         self._geometry_timer.setInterval(250)
         self._geometry_timer.timeout.connect(self.save_window_geometry)
 
+        self._archive_path = archive_path
+        self._history_backfill_pending = archive_path is not None
         self._month_history_executor: ThreadPoolExecutor | None = None
         self._month_history_future: Future | None = None
         self._month_history_timer = QTimer(self)
@@ -1619,7 +1698,9 @@ class QmlMainWindow(QMainWindow):
         if self._month_history_future is not None:
             return
         self._month_history_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="poketokenbar-history")
-        self._month_history_future = self._month_history_executor.submit(scan_month_history)
+        self._month_history_future = self._month_history_executor.submit(
+            scan_month_history, archive_path=self._archive_path
+        )
         self._month_history_timer.start()
 
     def _poll_month_history(self) -> None:
@@ -1770,6 +1851,9 @@ class QmlMainWindow(QMainWindow):
 
     def render(self, result: Any) -> None:
         self.view_model.render(result)
+        if self._history_backfill_pending:
+            self._history_backfill_pending = False
+            self._load_month_history()
         self._sync_companion_reveal()
 
     def _sync_companion_reveal(self) -> None:

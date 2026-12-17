@@ -36,6 +36,10 @@ def state_dir() -> Path:
     return roaming_appdata() / "PokeTokenBar-Windows"
 
 
+def is_isolated_profile() -> bool:
+    return bool(os.environ.get("PTB_STATE_DIR", "").strip())
+
+
 def cache_dir() -> Path:
     override = os.environ.get("PTB_CACHE_DIR", "").strip()
     if override:
@@ -141,7 +145,7 @@ def startup_command() -> str:
 
 
 def autostart_enabled() -> bool:
-    if os.name != "nt":
+    if os.name != "nt" or is_isolated_profile():
         return False
     import winreg
 
@@ -154,6 +158,8 @@ def autostart_enabled() -> bool:
 
 
 def set_autostart(enabled: bool) -> None:
+    if is_isolated_profile():
+        return
     if os.name != "nt":
         raise RuntimeError("Windows login startup is only available on Windows")
     import winreg
@@ -170,7 +176,7 @@ def set_autostart(enabled: bool) -> None:
 
 def refresh_autostart_registration() -> None:
     """Upgrade this executable's old login entry without claiming another build."""
-    if os.name != "nt":
+    if os.name != "nt" or is_isolated_profile():
         return
     import winreg
 

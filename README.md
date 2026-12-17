@@ -26,6 +26,7 @@ A native Windows port of [chattymin/PokeTokenBar](https://github.com/chattymin/P
 - Edge-triggered Rare Candy rewards when an official time window reaches 100%, with upstream-compatible first-snapshot seeding and stable identities that ignore one-second reset-time drift
 - Install-time usage baseline: pre-install usage is never retroactively converted into growth or shop currency
 - Collection/catch history and persistent state under `%APPDATA%\PokeTokenBar-Windows`
+- The Bag activity popup shows purchases, item use and earned Rare Candy from the last seven days. The entries are stored in the game save.
 - Sprite/API cache under `%LOCALAPPDATA%\PokeTokenBar-Windows\Cache`
 - Start with Windows via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 - Local token/cost aggregation for Claude Code, Codex, Gemini CLI, OpenCode, Hermes Agent, Cursor, Grok CLI, GitHub Copilot CLI, and Kiro CLI
@@ -108,7 +109,7 @@ Two current versions cannot share one save folder while running: the second laun
 
 The test profile persists between launches so a comparison can continue later. When testing is finished, close the test app from its tray icon; if its save and preferences are no longer needed, delete %APPDATA%\PokeTokenBar-Windows-Test and %LOCALAPPDATA%\PokeTokenBar-Windows-Test in File Explorer. The app does not delete these folders on exit, and they do not affect the normal profile.
 
-The test starts with its own game. If the normal app has **Exportar Backup**, export there and import that file into the test app. If the normal app is an older build without this control, close it, copy its `state.json` with File Explorer to a safe location, reopen it, then import that copy into the test app. Changes in the test game never reach the normal game automatically. To keep test progress, export from the test app and import into the normal app **after installing a build with Importar Backup** and closing the test app. The auto-start preference controls the shared Windows login registration, so leave it alone during parallel tests. No command line or system clock change is needed; retention by elapsed days is covered by automated tests.
+The test starts with its own game. If the normal app has **Exportar Backup**, export there and import that file into the test app. If the normal app is an older build without this control, close it, copy its `state.json` with File Explorer to a safe location, reopen it, then import that copy into the test app. The test window has a **Perfil de proba** label and keeps Windows login settings out of the test profile. To transfer test progress later, export from the test app and import into the normal app **after installing a build with Importar Backup** and closing the test app.
 
 ## Local data sources
 
@@ -127,6 +128,8 @@ The Windows port reads the same underlying local formats as upstream and uses na
 | Kiro CLI | `$env:KIRO_CLI_HOME\data.sqlite3`, plus Local/Roaming AppData and `%USERPROFILE%\.kiro` candidates |
 
 No model turn is started to collect usage. Claude limits make an authenticated GET to Anthropic's OAuth usage endpoint using Claude Code's existing local OAuth token. When current Microsoft Store builds keep authentication inside their app container, the fresh local `plan-usage-history.json` is used as a fallback. Codex limits query the local Codex app-server account snapshot.
+
+Home's monthly chart saves observed daily token totals and estimated costs per provider in `usage-history.sqlite3` next to `state.json`. The app backfills from logs it can still read and keeps totals if sessions later disappear. The first month starts on its earliest recorded day. Game backups include the companion and bag, while the chart uses its own local database.
 
 ### Overrides
 

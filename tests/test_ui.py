@@ -32,7 +32,7 @@ from poketokenbar_windows.floating_pet import (
 )
 from poketokenbar_windows.qml_ui import QmlMainWindow, QmlViewModel
 from poketokenbar_windows.updates import UpdateState
-from poketokenbar_windows.state import CatchRecord, GameState, MonState, StateStore
+from poketokenbar_windows.state import BagEvent, CatchRecord, GameState, MonState, StateStore
 from poketokenbar_windows.ui import (
     DesktopPet,
     MainWindow,
@@ -327,6 +327,7 @@ class UITests(unittest.TestCase):
         august[30] = 9
         model.set_month_history({"2026-08": (august, [0.0] * 30 + [0.5])})
         self.assertIn("Agosto 2026", model.trendMonthLabel)
+        self.assertEqual([row["day"] for row in model.monthTrend], [31])
         self.assertEqual(model.trendMonthTokens, "9")
         self.assertEqual(model.trendMonthCost, "$0.50")
         self.assertFalse(model.trendCanPrevious)
@@ -337,6 +338,55 @@ class UITests(unittest.TestCase):
         self.assertEqual(model.trendMonthTokens, "12")
         self.assertEqual(model.trendMonthCost, "$0.60")
         self.assertIn("$0.30", model.trendCaption)
+
+    def test_galician_bag_activity_is_recent_first_with_local_dates(self):
+        state = GameState(language="gl")
+        now = datetime.now().astimezone().replace(hour=16, minute=30)
+        expired = (now - timedelta(days=8)).isoformat()
+        state.bag_activity = [
+            BagEvent(expired, "used", "mint", 1),
+            BagEvent((now - timedelta(days=6)).isoformat(), "received", "rare_candy", 1),
+            BagEvent((now - timedelta(days=2)).isoformat(), "bought", "mint", 1, tokens=100_000_000),
+            BagEvent((now - timedelta(days=1)).isoformat(), "used", "rare_candy", 3),
+        ]
+        model = QmlViewModel(state, self.settings, FakeUIAPI())
+        used, bought, received = model.bagActivity
+        self.assertEqual(used["title"], "−3 Caramelos Raros")
+        self.assertEqual(used["detail"], f"{now - timedelta(days=1):%d/%m/%Y %H:%M}")
+        self.assertEqual(used["icon"], "🍬")
+        self.assertFalse(used["gained"])
+        self.assertEqual(bought["title"], "+1 Menta")
+        self.assertTrue(bought["gained"])
+        self.assertEqual(bought["spent"], "−100.000.000 tokens")
+        self.assertEqual(received["title"], "+1 Caramelo Raro")
+        self.assertTrue(received["gained"])
+        self.assertEqual(received["spent"], "")
+        self.assertNotIn(expired, StateStore.serialize_state(state))
+
+    def test_exact_purchase_shortfall_and_individual_reset_expiries(self):
+        state = GameState(language="gl", used_since_install=499_999_999)
+        model = QmlViewModel(state, self.settings, FakeUIAPI())
+        self.assertEqual(model.wallet, "500M")
+        self.assertEqual(model.walletExact, "499.999.999 tokens")
+        candy = next(row for row in model.shopItems if row["key"] == "rare_candy")
+        self.assertFalse(candy["enabled"])
+        self.assertEqual(candy["disabledReason"], "")
+        self.assertEqual(candy["price"], "500M")
+        self.assertEqual(candy["details"].splitlines(), ["500.000.000 tokens", "Fáltache 1 token"])
+
+        now = datetime(2026, 9, 6, 12, tzinfo=timezone.utc)
+        first = datetime(2026, 9, 8, 12, tzinfo=timezone.utc)
+        later = datetime(2026, 9, 14, 12, tzinfo=timezone.utc)
+        limits = {"codex": ProviderLimits("codex", reset_credits_available=3, reset_credits=[
+            RateLimitResetCredit(title="Second", expires_at=later),
+            RateLimitResetCredit(title="First", expires_at=first),
+        ])}
+        model.render(RefreshResult(UsageSnapshot(scanned_at=now), limits, {}, state, [], None, "Egg"))
+        self.assertEqual(model.limits[0]["details"].splitlines(), [
+            f"First · caduca {first.astimezone():%d/%m/%Y %H:%M}",
+            f"Second · caduca {later.astimezone():%d/%m/%Y %H:%M}",
+            "Reinicios sen detalles: 1",
+        ])
 
     def test_unavailable_unused_cursor_does_not_create_provider_row(self):
         state = GameState()
@@ -1331,6 +1381,7 @@ class UITests(unittest.TestCase):
 
     def test_offline_refresh_still_emits_a_renderable_result(self):
         controller = TrayController.__new__(TrayController)
+        controller.usage_archive_path = None
         controller.state_lock = threading.Lock()
         controller.state = GameState()
         controller.store = Mock()
