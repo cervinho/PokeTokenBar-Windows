@@ -24,6 +24,7 @@ from poketokenbar_windows.cursor import (
 from poketokenbar_windows.formatting import (
     companion_level_text,
     compact_tokens,
+    compact_tokens_is_exact,
     format_limit_countdown,
     format_limit_datetime,
     format_limit_event_time,
@@ -786,6 +787,10 @@ class FormattingTests(unittest.TestCase):
     def test_compact_tokens(self):
         self.assertEqual(compact_tokens(200_700_000), "200.7M")
         self.assertEqual(compact_tokens(1_000_000_000), "1B")
+        for value in (0, 999, 1_200, 200_700_000, 500_000_000, 2_500_000_000):
+            self.assertTrue(compact_tokens_is_exact(value), value)
+        for value in (1_234, 499_999_999, 2_500_000_001):
+            self.assertFalse(compact_tokens_is_exact(value), value)
 
     def test_companion_progress_uses_pokemon_level_copy(self):
         self.assertEqual(companion_level_text(91), "Lv. 91")

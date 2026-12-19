@@ -61,6 +61,8 @@ Before claiming that a new upstream release was reviewed or that Windows has par
 
 ## Project validation
 
+When preparing a manual test profile, provide representative data covering the changed features, without requiring the user's own game save. Keep real provider values in the ordinary parallel test profile. Use clearly labelled fixtures when a live scenario cannot be reproduced (for example, multiple banked reset credits), or identify the scenarios covered by automated tests and screenshots.
+
 For Python changes, use the project virtual environment on Windows when available:
 
 ```powershell

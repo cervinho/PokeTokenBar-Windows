@@ -21,6 +21,7 @@ from .formatting import (
     LIMIT_TIME_MODE_KEY,
     DEFAULT_LIMIT_TIME_MODE,
     compact_tokens,
+    compact_tokens_is_exact,
     display_saved_date,
     format_limit_countdown,
     format_limit_datetime,
@@ -532,6 +533,9 @@ class QmlViewModel(QObject):
         number = f"{count:,}"
         return number if self._language() == "en" else number.replace(",", ".")
 
+    def _precise_tokens(self, count: int) -> str:
+        return compact_tokens(count) if compact_tokens_is_exact(count) else self._exact_tokens(count)
+
     def _event_text(
         self,
         label: str,
@@ -601,7 +605,10 @@ class QmlViewModel(QObject):
             companionEvolutionText=evolution_text,
             spriteUrl=_file_url(sprite_path),
             wallet=compact_tokens(state.wallet),
-            walletExact=f"{self._exact_tokens(state.wallet)} {self._tr('tokens')}",
+            walletExact=(
+                "" if compact_tokens_is_exact(state.wallet)
+                else f"{self._exact_tokens(state.wallet)} {self._tr('tokens')}"
+            ),
             rareCandyCount=int(state.inventory.get("rare_candy", 0)),
             mintCount=int(state.inventory.get("mint", 0)),
             shinyCharmActive=state.shiny_charm_active,
@@ -631,7 +638,7 @@ class QmlViewModel(QObject):
                 details.append(self._limit_name(event.window))
             rows.append({
                 "title": f"{sign}{self._exact_tokens(event.count)} {self._tr(item_key)}",
-                "spent": f"−{self._exact_tokens(event.tokens)} {self._tr('tokens')}" if event.tokens else "",
+                "spent": f"−{self._precise_tokens(event.tokens)} {self._tr('tokens')}" if event.tokens else "",
                 "detail": " · ".join(filter(None, details)),
                 "icon": _ITEM_ICONS.get(event.item, "🥚"),
                 "gained": gained,
@@ -938,13 +945,15 @@ class QmlViewModel(QObject):
         for kind, key, title_key, subtitle_key, icon, price in definitions:
             owned = key == "shiny_charm" and inventory.get("shiny_charm", 0) > 0
             disabled_reason = ""
-            details = [f"{self._exact_tokens(price)} {self._tr('tokens')}"]
+            details = []
+            if not compact_tokens_is_exact(price):
+                details.append(f"{self._exact_tokens(price)} {self._tr('tokens')}")
             if kind == "egg" and self.state.mon is None:
                 disabled_reason = self._tr("egg_requires_companion")
             elif wallet < price and not owned:
                 missing = price - wallet
                 message = "shop_one_token_missing" if missing == 1 else "shop_tokens_missing"
-                details.append(self._tr(message, count=self._exact_tokens(missing)))
+                details.append(self._tr(message, count=self._precise_tokens(missing)))
             rows.append(
                 {
                     "kind": kind,

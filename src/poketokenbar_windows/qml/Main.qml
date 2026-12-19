@@ -1262,12 +1262,15 @@ Rectangle {
                 color: root.textColor
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
-                activeFocusOnTab: true
+                activeFocusOnTab: appModel.walletExact.length > 0
                 Accessible.name: appModel.strings.wallet
                 Accessible.description: appModel.walletExact
                 FocusFrame { visible: parent.activeFocus }
                 HoverHandler { id: walletHover }
-                AppToolTip { requestedVisible: walletHover.hovered || parent.activeFocus; text: appModel.walletExact }
+                AppToolTip {
+                    requestedVisible: appModel.walletExact.length > 0 && (walletHover.hovered || parent.activeFocus)
+                    text: appModel.walletExact
+                }
             }
         }
     }
@@ -2550,14 +2553,14 @@ Rectangle {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Layout.preferredHeight: modelData.disabledReason.length ? 192 : 172
-                                activeFocusOnTab: !modelData.enabled
+                                activeFocusOnTab: !modelData.enabled && modelData.details.length > 0
                                 Accessible.name: modelData.title
                                 Accessible.description: modelData.details
                                 HoverHandler { id: shopHover }
                                 FocusFrame { visible: shopCard.activeFocus }
                                 AppToolTip {
                                     parent: buyButton
-                                    requestedVisible: shopHover.hovered || shopCard.activeFocus || buyButton.visualFocus
+                                    requestedVisible: modelData.details.length > 0 && (shopHover.hovered || shopCard.activeFocus || buyButton.visualFocus)
                                     text: modelData.details
                                 }
                                 ColumnLayout {

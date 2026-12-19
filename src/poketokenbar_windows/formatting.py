@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any, Literal, Mapping
 
 from .models import LimitWindow, ProviderLimits, UsageSnapshot
@@ -41,6 +42,14 @@ def compact_tokens(value: int) -> str:
     if n >= 1_000:
         return f"{sign}{n / 1_000:.1f}K".replace(".0K", "K")
     return f"{sign}{int(n)}"
+
+
+def compact_tokens_is_exact(value: int) -> bool:
+    formatted = compact_tokens(value)
+    scale = {"K": 1_000, "M": 1_000_000, "B": 1_000_000_000}.get(formatted[-1])
+    if scale is None:
+        return int(formatted) == value
+    return Decimal(formatted[:-1]) * scale == value
 
 
 def money(value: float) -> str:

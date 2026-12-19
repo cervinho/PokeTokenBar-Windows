@@ -357,7 +357,7 @@ class UITests(unittest.TestCase):
         self.assertFalse(used["gained"])
         self.assertEqual(bought["title"], "+1 Menta")
         self.assertTrue(bought["gained"])
-        self.assertEqual(bought["spent"], "−100.000.000 tokens")
+        self.assertEqual(bought["spent"], "−100M tokens")
         self.assertEqual(received["title"], "+1 Caramelo Raro")
         self.assertTrue(received["gained"])
         self.assertEqual(received["spent"], "")
@@ -372,7 +372,20 @@ class UITests(unittest.TestCase):
         self.assertFalse(candy["enabled"])
         self.assertEqual(candy["disabledReason"], "")
         self.assertEqual(candy["price"], "500M")
-        self.assertEqual(candy["details"].splitlines(), ["500.000.000 tokens", "Fáltache 1 token"])
+        self.assertEqual(candy["details"], "Fáltache 1 token")
+        mint = next(row for row in model.shopItems if row["key"] == "mint")
+        self.assertTrue(mint["enabled"])
+        self.assertEqual(mint["details"], "")
+
+        state.used_since_install = 500_000_000
+        model.set_state(state)
+        self.assertEqual(model.wallet, "500M")
+        self.assertEqual(model.walletExact, "")
+        candy = next(row for row in model.shopItems if row["key"] == "rare_candy")
+        self.assertTrue(candy["enabled"])
+        self.assertEqual(candy["details"], "")
+        charm = next(row for row in model.shopItems if row["key"] == "shiny_charm")
+        self.assertEqual(charm["details"], "Fáltanche 2.5B tokens")
 
         now = datetime(2026, 9, 6, 12, tzinfo=timezone.utc)
         first = datetime(2026, 9, 8, 12, tzinfo=timezone.utc)
@@ -387,6 +400,10 @@ class UITests(unittest.TestCase):
             f"Second · caduca {later.astimezone():%d/%m/%Y %H:%M}",
             "Reinicios sen detalles: 1",
         ])
+        limits["codex"].reset_credits_available = 1
+        limits["codex"].reset_credits = [RateLimitResetCredit(expires_at=first)]
+        model.render(RefreshResult(UsageSnapshot(scanned_at=now), limits, {}, state, [], None, "Egg"))
+        self.assertEqual(model.limits[0]["details"], "")
 
     def test_unavailable_unused_cursor_does_not_create_provider_row(self):
         state = GameState()
