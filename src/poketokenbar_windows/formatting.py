@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any, Literal, Mapping
 
 from .models import LimitWindow, ProviderLimits, UsageSnapshot
@@ -43,10 +44,33 @@ def compact_tokens(value: int) -> str:
     return f"{sign}{int(n)}"
 
 
+def compact_tokens_is_exact(value: int) -> bool:
+    formatted = compact_tokens(value)
+    scale = {"K": 1_000, "M": 1_000_000, "B": 1_000_000_000}.get(formatted[-1])
+    if scale is None:
+        return int(formatted) == value
+    return Decimal(formatted[:-1]) * scale == value
+
+
 def money(value: float) -> str:
     if value < 0.005:
         return "$0.00"
     return f"${value:,.2f}"
+
+
+def display_saved_date(value: str, language: str, *, include_time: bool = False) -> str:
+    """Format the local date recorded by the save, including legacy date-only values."""
+    if not isinstance(value, str):
+        return ""
+    try:
+        iso_value = value[:-1] + "+00:00" if value.endswith("Z") else value
+        moment = datetime.fromisoformat(iso_value)
+    except ValueError:
+        return value
+    pattern = "%m/%d/%Y" if language == "en" else "%d/%m/%Y"
+    if include_time and len(value) > 10:
+        pattern += " %H:%M"
+    return moment.strftime(pattern)
 
 
 def companion_level_text(progress_percent: int | float) -> str:

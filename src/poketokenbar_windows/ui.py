@@ -66,6 +66,7 @@ from PySide6.QtWidgets import (
 
 from .backups import AUTO_NAME, atomic_write, backup_path
 from .formatting import (
+    display_saved_date,
     DEFAULT_FORECAST_ENABLED,
     DEFAULT_LIMIT_DISPLAY_MODE,
     DEFAULT_LIMIT_TIME_MODE,
@@ -147,7 +148,7 @@ from .state import (
     use_item,
 )
 from .usage import PROVIDER_LABELS, scan_all
-from .windows import APP_NAME, apply_native_window_icon, autostart_enabled, cache_dir, set_autostart, state_dir
+from .windows import APP_NAME, apply_native_window_icon, autostart_enabled, cache_dir, is_isolated_profile, set_autostart, state_dir
 
 
 @dataclass(slots=True)
@@ -167,7 +168,7 @@ class RefreshResult:
 
 def application_settings() -> QSettings:
     """Use an isolated INI backend for QA while preserving production registry settings."""
-    if os.environ.get("PTB_STATE_DIR", "").strip():
+    if is_isolated_profile():
         path = state_dir() / "settings.ini"
         path.parent.mkdir(parents=True, exist_ok=True)
         settings = QSettings(str(path), QSettings.Format.IniFormat)
@@ -1005,6 +1006,7 @@ class MainWindow(QMainWindow):
         general_layout.addLayout(row)
 
         self.autostart_check = QCheckBox("Start automatically after login")
+        self.autostart_check.setVisible(not is_isolated_profile())
         self.autostart_check.setChecked(_autostart_enabled())
         self.autostart_check.toggled.connect(self._toggle_autostart)
         general_layout.addWidget(self.autostart_check)
@@ -1964,7 +1966,8 @@ class MainWindow(QMainWindow):
         layout.addLayout(line)
 
         meta = QLabel(
-            f"#{display_id:03d} · {catch.rarity.title()} · {catch.nature} · {catch.caught_at[:10]}"
+            f"#{display_id:03d} · {catch.rarity.title()} · {catch.nature} · "
+            f"{display_saved_date(catch.caught_at, self.state.language)}"
         )
         meta.setStyleSheet("color: #6b7280;")
         layout.addWidget(meta)
@@ -2021,6 +2024,7 @@ class TrayController(QObject):
         self.app = app
         self.settings = application_settings()
         self.store = StateStore()
+        self.usage_archive_path = self.store.path.with_name("usage-history.sqlite3")
         self.state = self.store.load()
         self.store.ensure_daily_on_open()
         self.api = PokeAPIClient(_data_cache_dir())
@@ -2080,7 +2084,7 @@ class TrayController(QObject):
             )
         )
 
-        self.window = QmlMainWindow(self.state, self.settings, self.api)
+        self.window = QmlMainWindow(self.state, self.settings, self.api, archive_path=self.usage_archive_path)
         self.window.refresh_requested.connect(self._refresh_and_reschedule)
         self.window.pet_visibility_changed.connect(self._set_pet_visible)
         self.window.pet_size_changed.connect(self._set_pet_size)
@@ -2490,7 +2494,7 @@ class TrayController(QObject):
 
     def _refresh_worker(self) -> None:
         try:
-            snapshot, errors = scan_all()
+            snapshot, errors = scan_all(archive_path=self.usage_archive_path)
             limits = fetch_all_limits()
             reveal_ball = self.api.item_sprite_path("poke-ball")
             with self.state_lock:

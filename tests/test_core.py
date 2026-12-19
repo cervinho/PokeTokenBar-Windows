@@ -24,6 +24,7 @@ from poketokenbar_windows.cursor import (
 from poketokenbar_windows.formatting import (
     companion_level_text,
     compact_tokens,
+    compact_tokens_is_exact,
     format_limit_countdown,
     format_limit_datetime,
     format_limit_event_time,
@@ -61,6 +62,7 @@ from poketokenbar_windows.state import (
     apply_limit_rewards,
     apply_usage,
     buy_egg,
+    buy_item,
     companion_progress_percent,
     plan_rare_candy_use,
     usage_delta,
@@ -349,6 +351,30 @@ class StateTests(unittest.TestCase):
         self.assertEqual(state.inventory["rare_candy"], 5)
         self.assertEqual(apply_limit_rewards(state, next_cap), [])
         self.assertEqual(state.inventory["rare_candy"], 5)
+        self.assertEqual(
+            [(event.kind, event.item, event.count, event.provider) for event in state.bag_activity],
+            [("received", "rare_candy", 5, "claude")],
+        )
+
+    def test_bag_activity_round_trips_only_successful_purchases_and_uses(self):
+        state = GameState(mon=MonState(1, [1, 2, 3], 0, 0, "common", False, "Hardy"))
+        self.assertFalse(buy_item(state, "mint")[0])
+        self.assertFalse(use_item(state, "mint", FakeAPI())[0])
+        self.assertEqual(state.bag_activity, [])
+        state.used_since_install = 20_000_000_000
+        self.assertTrue(buy_item(state, "mint")[0])
+        self.assertTrue(use_item(state, "mint", FakeAPI())[0])
+        self.assertTrue(buy_egg(state, "uncommon")[0])
+        payload = json.loads(StateStore.serialize_state(state))
+        restored = StateStore.parse_state(payload)
+        self.assertEqual(restored.bag_activity, state.bag_activity)
+        self.assertEqual(
+            [(event.kind, event.item, event.count) for event in restored.bag_activity],
+            [("bought", "mint", 1), ("used", "mint", 1), ("bought", "uncommon_egg", 1)],
+        )
+        self.assertEqual(sum(event.tokens for event in restored.bag_activity), state.spent_tokens)
+        del payload["bag_activity"]
+        self.assertEqual(StateStore.parse_state(payload).bag_activity, [])
 
     def test_luna_reserve_uses_its_weekly_duration_for_candy(self):
         state = GameState(candy_feature_seeded=True)
@@ -433,6 +459,21 @@ class StateTests(unittest.TestCase):
 
 
 class WindowsIntegrationTests(unittest.TestCase):
+    def test_isolated_profile_never_accesses_the_shared_login_registration(self):
+        import winreg
+
+        with (
+            patch.dict(os.environ, {"PTB_STATE_DIR": "C:/TestProfile"}),
+            patch.object(winreg, "OpenKey") as read,
+            patch.object(winreg, "CreateKeyEx") as write,
+        ):
+            self.assertFalse(windows_module.autostart_enabled())
+            windows_module.set_autostart(True)
+            windows_module.set_autostart(False)
+            windows_module.refresh_autostart_registration()
+            read.assert_not_called()
+            write.assert_not_called()
+
     def test_short_display_name_preserves_stable_windows_identity(self):
         self.assertEqual(APP_NAME, "PokeTokenBar")
         self.assertEqual(REGISTRY_VALUE_NAME, "PokeTokenBar Windows")
@@ -746,6 +787,10 @@ class FormattingTests(unittest.TestCase):
     def test_compact_tokens(self):
         self.assertEqual(compact_tokens(200_700_000), "200.7M")
         self.assertEqual(compact_tokens(1_000_000_000), "1B")
+        for value in (0, 999, 1_200, 200_700_000, 500_000_000, 2_500_000_000):
+            self.assertTrue(compact_tokens_is_exact(value), value)
+        for value in (1_234, 499_999_999, 2_500_000_001):
+            self.assertFalse(compact_tokens_is_exact(value), value)
 
     def test_companion_progress_uses_pokemon_level_copy(self):
         self.assertEqual(companion_level_text(91), "Lv. 91")
@@ -984,6 +1029,32 @@ class MonthTrendTests(unittest.TestCase):
         self.assertEqual(history["2026-08"][0][30], 9)
         self.assertEqual(history["2026-09"][0][2], 7)
         self.assertEqual(history["2026-09"][1][2], 0.25)
+
+    def test_usage_archive_survives_partial_rescans_and_provider_removal(self):
+        now = datetime(2026, 9, 4, 12, tzinfo=timezone.utc)
+        august = datetime(2026, 8, 24, 12, tzinfo=timezone.utc)
+        codex = [
+            UsageEntry("old", august, "codex", "gpt", input_tokens=9, explicit_cost=0.25),
+            UsageEntry("one", now, "codex", "gpt", input_tokens=11, explicit_cost=0.5),
+            UsageEntry("two", now, "codex", "gpt", input_tokens=5, explicit_cost=0.1),
+        ]
+        claude = [UsageEntry("other", now, "claude", "claude", input_tokens=20, explicit_cost=1.0)]
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "usage.sqlite3"
+            with patch("poketokenbar_windows.usage.SCANNERS", {"codex": lambda since: codex}):
+                scan_month_history(now, archive_path=archive)
+            with patch("poketokenbar_windows.usage.SCANNERS", {
+                "codex": lambda since: codex[2:], "claude": lambda since: claude,
+            }):
+                snapshot, errors = scan_all(now, archive_path=archive)
+            self.assertFalse(errors)
+            self.assertEqual(snapshot.today_tokens, 25)
+            self.assertEqual(snapshot.archived_month[0][3], 36)
+            with patch("poketokenbar_windows.usage.SCANNERS", {}):
+                history = scan_month_history(now, archive_path=archive)
+            self.assertEqual(history["2026-08"][0][23], 9)
+            self.assertEqual(history["2026-09"][0][3], 36)
+            self.assertAlmostEqual(history["2026-09"][1][3], 1.6)
 
 
     def test_unused_cursor_does_not_create_a_false_scan_warning(self):

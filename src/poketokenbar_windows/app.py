@@ -5,14 +5,14 @@ import os
 import sys
 
 from .instance import InstanceAlreadyRunning, exclusive_state_instance
-from .windows import APP_NAME, refresh_autostart_registration, state_dir
+from .windows import APP_NAME, is_isolated_profile, refresh_autostart_registration, state_dir
 
 
 def _configure_windows_identity() -> None:
     if os.name != "nt":
         return
     try:
-        app_id = "PokeTokenBar.Windows.Isolated" if os.environ.get("PTB_STATE_DIR", "").strip() else "PokeTokenBar.Windows"
+        app_id = "PokeTokenBar.Windows.Isolated" if is_isolated_profile() else "PokeTokenBar.Windows"
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
     except (AttributeError, OSError):
         pass

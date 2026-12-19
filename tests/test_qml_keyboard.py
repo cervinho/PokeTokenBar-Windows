@@ -115,6 +115,19 @@ class QmlKeyboardTests(unittest.TestCase):
         self.control(accessible_name).forceActiveFocus(Qt.TabFocusReason)
         self.key(Qt.Key_Space)
 
+    def open_pokedex_for_paging(self):
+        self.window.resize(520, 640)
+        self.root.setProperty("currentPage", 1)
+        self.settle_pokedex_layout()
+
+    def settle_pokedex_layout(self):
+        # Entering the grid schedules a layout pass that can re-anchor the first
+        # visible Pokémon. Let the offscreen view paint before checking pagination.
+        self.app.processEvents()
+        QTest.qWait(120)
+        self.window.grab()
+        self.app.processEvents()
+
     def test_footer_stays_fixed_and_about_contains_full_build_identity(self):
         self.window.resize(520, 640)
         QTest.qWait(20)
@@ -640,8 +653,7 @@ class QmlKeyboardTests(unittest.TestCase):
         self.assertTrue(reveal.isVisible())
 
     def test_pokedex_card_opens_animated_detail_and_arrows_cross_pages(self):
-        self.root.setProperty("currentPage", 1)
-        QTest.qWait(20)
+        self.open_pokedex_for_paging()
         self.activate("View Pokemon 1")
         self.assertEqual(self.root.property("selectedDexIndex"), 0)
         detail = self.root.findChild(QObject, "dexDetailPanel")
@@ -656,12 +668,15 @@ class QmlKeyboardTests(unittest.TestCase):
         self.assertEqual(self.root.property("selectedDexIndex"), 1)
 
         first_page_size = len(self.window.view_model.dexEntries)
+        next_species = self.window.view_model.dexBrowseEntries[first_page_size]["speciesId"]
         self.root.setProperty("selectedDexIndex", first_page_size - 1)
         self.activate("Next →")
         self.assertEqual(self.root.property("selectedDexIndex"), first_page_size)
         self.activate("Back to Pokédex")
         self.assertEqual(self.root.property("selectedDexIndex"), -1)
-        self.assertEqual(self.window.view_model.dexPage, 2)
+        self.settle_pokedex_layout()
+        visible_ids = [row["speciesId"] for row in self.window.view_model.dexEntries]
+        self.assertIn(next_species, visible_ids)
 
     def test_shiny_icon_switches_only_owned_variants_without_growing_cards(self):
         self.root.setProperty("currentPage", 1)
@@ -1000,10 +1015,51 @@ class QmlKeyboardTests(unittest.TestCase):
         press_popup("Mercar ovo")
         self.assertEqual(eggs, ["rare"])
 
+    def test_month_arrows_stay_fixed_when_month_name_changes(self):
+        self.window.resize(520, 640)
+        self.state.language = "es"
+        now = datetime(2026, 9, 15, 12, tzinfo=timezone.utc)
+        snapshot = UsageSnapshot(providers={
+            "codex": ProviderUsage("codex", month_daily=[100_000] * 15),
+        }, scanned_at=now)
+        self.window.render(RefreshResult(snapshot, {}, {}, self.state, [], None, "Pokemon 2"))
+        model = self.window.view_model
+        model.set_month_history({"2026-08": ([1000] * 31, [])})
+        previous = self.root.findChild(QObject, "trendPreviousMonth")
+        label = self.root.findChild(QObject, "trendMonthName")
+        following = self.root.findChild(QObject, "trendNextMonth")
+
+        def center_x(item):
+            return item.mapToItem(self.root, item.width() / 2, 0).x()
+
+        QTest.qWait(80)
+        self.assertEqual(label.property("text"), "Septiembre 2026")
+        self.assertFalse(label.property("truncated"))
+        first = (center_x(previous), center_x(following))
+        self.assertAlmostEqual(center_x(label), sum(first) / 2, delta=1)
+
+        model.moveMonth(-1)
+        QTest.qWait(80)
+        self.assertEqual(label.property("text"), "Agosto 2026")
+        self.assertEqual((center_x(previous), center_x(following)), first)
+        self.assertAlmostEqual(center_x(label), sum(first) / 2, delta=1)
+        self.root.findChild(QObject, "returnToCurrentMonth").forceActiveFocus(Qt.TabFocusReason)
+        self.key(Qt.Key_Space)
+        self.assertEqual(label.property("text"), "Septiembre 2026")
+
+    def test_bag_activity_opens_on_demand_and_closes_with_escape(self):
+        self.root.setProperty("currentPage", 2)
+        QTest.qWait(40)
+        popup = self.root.findChild(QObject, "bagActivityPopup")
+        self.assertFalse(popup.property("visible"))
+        self.activate("Bag activity")
+        self.assertTrue(popup.property("visible"))
+        self.key(Qt.Key_Escape)
+        self.assertFalse(popup.property("visible"))
+
     def test_arrow_keys_navigate_pokedex_page_and_detail(self):
         self.window.activateWindow()
-        QTest.qWait(20)
-        self.root.setProperty("currentPage", 1)
+        self.open_pokedex_for_paging()
         self.key(Qt.Key_Right)
         self.assertEqual(self.window.view_model.dexPage, 2)
         self.key(Qt.Key_Left)
@@ -1047,8 +1103,8 @@ class QmlKeyboardTests(unittest.TestCase):
         self.assertLessEqual(page.property("contentHeight"), page.property("availableHeight") + 1)
 
     def test_collection_can_be_paged_and_switched_using_keyboard(self):
-        self.root.setProperty("currentPage", 1)
-        self.app.processEvents()
+        self.open_pokedex_for_paging()
+        self.assertGreater(self.window.view_model.dexPageCount, 1)
         self.assertTrue(self.window.view_model.dexEntries[0]["showShiny"])
         self.assertFalse(self.window.view_model.dexEntries[0]["hasNormal"])
         self.activate("Next →")
