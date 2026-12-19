@@ -13,8 +13,8 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequ
 from . import __version__
 from .version import BuildIdentity, build_identity
 
-LATEST_RELEASE_API = "https://api.github.com/repos/pnmartinez/PokeTokenBar-Windows/releases/latest"
-_RELEASE_PATH = "/pnmartinez/PokeTokenBar-Windows/releases/tag/"
+LATEST_RELEASE_API = "https://api.github.com/repos/cervinho/PokeTokenBar-Windows/releases/latest"
+_RELEASE_PATH = "/cervinho/PokeTokenBar-Windows/releases/tag/"
 _VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 
 

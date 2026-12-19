@@ -6,6 +6,7 @@ import unittest
 from PySide6.QtCore import QCoreApplication
 
 from poketokenbar_windows.updates import (
+    LATEST_RELEASE_API,
     UpdateChecker,
     interpret_latest_release,
     version_tuple,
@@ -16,7 +17,7 @@ from poketokenbar_windows.version import BuildIdentity
 def response(tag: str, *, url: str | None = None, **overrides) -> bytes:
     payload = {
         "tag_name": tag,
-        "html_url": url or f"https://github.com/pnmartinez/PokeTokenBar-Windows/releases/tag/{tag}",
+        "html_url": url or f"https://github.com/cervinho/PokeTokenBar-Windows/releases/tag/{tag}",
         "draft": False,
         "prerelease": False,
     }
@@ -52,6 +53,13 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(interpret_latest_release(200, response("v1.0.0"), None, release).status, "current")
         self.assertEqual(interpret_latest_release(200, response("v1.0.0"), None, development).status, "available")
 
+    def test_release_links_use_the_current_repository_owner(self):
+        self.assertEqual(LATEST_RELEASE_API, "https://api.github.com/repos/cervinho/PokeTokenBar-Windows/releases/latest")
+        identity = BuildIdentity("1.2.0", "a" * 40, True)
+        result = interpret_latest_release(200, response("v1.2.1"), None, identity)
+        self.assertEqual(result.status, "available")
+        self.assertEqual(result.url, "https://github.com/cervinho/PokeTokenBar-Windows/releases/tag/v1.2.1")
+
     def test_missing_network_and_invalid_response_are_not_current(self):
         identity = BuildIdentity("1.0.0", "a" * 40, True)
         cases = [
@@ -59,6 +67,7 @@ class UpdateTests(unittest.TestCase):
             (None, b"", "Network unreachable", "offline"),
             (200, b"not-json", None, "invalid"),
             (200, response("v1.1.0", url="https://example.com/bad"), None, "invalid"),
+            (200, response("v1.1.0", url="https://github.com/pnmartinez/PokeTokenBar-Windows/releases/tag/v1.1.0"), None, "invalid"),
             (200, response("v1.1.0", prerelease=True), None, "invalid"),
         ]
         for status, body, error, expected in cases:
