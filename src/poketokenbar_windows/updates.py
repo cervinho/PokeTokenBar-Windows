@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 from urllib.parse import urlparse
 
@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
 from . import __version__
+from .update_package import ReleaseAsset, release_asset
 from .version import BuildIdentity, build_identity
 
 LATEST_RELEASE_API = "https://api.github.com/repos/cervinho/PokeTokenBar-Windows/releases/latest"
@@ -24,6 +25,8 @@ class UpdateState:
     version: str = ""
     url: str = ""
     detail: str = ""
+    asset: ReleaseAsset | None = None
+    progress: int = 0
 
 
 def version_tuple(value: str) -> tuple[int, int, int] | None:
@@ -63,7 +66,7 @@ def interpret_latest_release(
     except (UnicodeDecodeError, json.JSONDecodeError, KeyError, ValueError, TypeError) as exc:
         return UpdateState("invalid", detail=str(exc))
     if latest > current or (latest == current and not identity.release):
-        return UpdateState("available", tag, url)
+        return UpdateState("available", tag, url, asset=release_asset(payload, tag))
     return UpdateState("current", tag, url)
 
 
@@ -78,6 +81,10 @@ class GitHubReleaseTransport(QObject):
         request.setRawHeader(b"Accept", b"application/vnd.github+json")
         request.setRawHeader(b"User-Agent", f"PokeTokenBar-Windows/{__version__}".encode("ascii"))
         request.setTransferTimeout(8000)
+        request.setAttribute(
+            QNetworkRequest.Attribute.RedirectPolicyAttribute,
+            QNetworkRequest.RedirectPolicy.ManualRedirectPolicy,
+        )
         reply = self.manager.get(request)
         self._replies.add(reply)
 
@@ -115,15 +122,29 @@ class UpdateChecker(QObject):
         return self.check_now()
 
     def check_now(self) -> bool:
-        if self.in_flight:
+        if self.in_flight or self.state.status in {"downloading", "verifying", "installing"}:
             return False
         self.in_flight = True
         self._set_state(UpdateState("checking"))
         try:
+            from .update_install import fixture_release
+
+            fixture = fixture_release()
+            if fixture is not None:
+                tag, asset = fixture
+                self.in_flight = False
+                if version_tuple(tag) >= version_tuple(self.identity.version) and not self.identity.release:
+                    self._set_state(UpdateState("available", tag, asset=asset))
+                else:
+                    self._set_state(UpdateState("current", tag))
+                return True
             self.transport.get(self._on_result)
         except Exception as exc:
             self._on_result(None, b"", str(exc))
         return True
+
+    def install_status(self, status: str, progress: int = 0, detail: str = "") -> None:
+        self._set_state(replace(self.state, status=status, progress=progress, detail=detail))
 
     def _on_result(self, status: int | None, body: bytes, error: str | None) -> None:
         self.in_flight = False

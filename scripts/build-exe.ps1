@@ -121,6 +121,15 @@ try {
     if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
         throw "PyInstaller completed without producing $executable."
     }
+    # This independent helper is copied outside the installation before updating.
+    # Its one-file runtime must not depend on DLLs in the directory being replaced.
+    & $python -m PyInstaller --noconfirm --clean --windowed --onefile `
+        --name PokeTokenBar-Updater --distpath $stagedApp `
+        --workpath (Join-Path $stagingRoot ".updater-work") --specpath $stagingRoot `
+        --paths (Join-Path $root "src") (Join-Path $root "scripts/updater_entry.py")
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $stagedApp "PokeTokenBar-Updater.exe"))) {
+        throw "PyInstaller failed to build the independent updater."
+    }
     Copy-Item -LiteralPath (Join-Path $root "scripts\Probar-en-paralelo.cmd") -Destination $stagedApp
     [ordered]@{
         branch = $branch

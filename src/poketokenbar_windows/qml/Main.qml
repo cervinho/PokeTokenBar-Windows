@@ -2888,12 +2888,38 @@ Rectangle {
                                             case "no_release": return appModel.strings.update_no_release
                                             case "offline": return appModel.strings.update_offline
                                             case "invalid": return appModel.strings.update_invalid
+                                            case "downloading": return root.format(appModel.strings.update_downloading, {percent: appModel.updateProgress})
+                                            case "verifying": return appModel.strings.update_verifying
+                                            case "installing": return appModel.strings.update_installing
+                                            case "install_error": return appModel.strings.update_install_error
                                             default: return appModel.strings.update_idle
                                             }
                                         }
                                         color: appModel.updateStatus === "available" ? root.warningColor : root.mutedColor
                                         font.pixelSize: 12
                                         wrapMode: Text.WordWrap
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        visible: appModel.updateStatus === "available" && !appModel.canInstallUpdate
+                                        text: appModel.strings.update_manual_only
+                                        color: root.mutedColor
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        visible: appModel.updateStatus === "install_error" && appModel.updateDetail !== ""
+                                        text: appModel.updateDetail
+                                        color: root.mutedColor
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                    }
+                                    ModernProgress {
+                                        objectName: "updateDownloadProgress"
+                                        Layout.fillWidth: true
+                                        visible: ["downloading", "verifying", "installing"].includes(appModel.updateStatus)
+                                        value: appModel.updateProgress
                                     }
                                 }
                                 ColumnLayout {
@@ -2903,15 +2929,23 @@ Rectangle {
                                         objectName: "checkUpdatesButton"
                                         Layout.alignment: Qt.AlignRight
                                         text: appModel.strings.update_check
-                                        enabled: appModel.updateStatus !== "checking"
+                                        enabled: !["checking", "downloading", "verifying", "installing"].includes(appModel.updateStatus)
                                         onClicked: appModel.checkUpdates()
+                                    }
+                                    AppButton {
+                                        objectName: "installUpdateButton"
+                                        Layout.alignment: Qt.AlignRight
+                                        text: appModel.strings.update_install
+                                        visible: appModel.updateStatus === "available" && appModel.canInstallUpdate
+                                        highlighted: true
+                                        onClicked: appModel.installUpdate()
                                     }
                                     AppButton {
                                         objectName: "viewReleaseButton"
                                         Layout.alignment: Qt.AlignRight
                                         text: appModel.strings.update_view_release
-                                        visible: appModel.updateStatus === "available"
-                                        highlighted: true
+                                        visible: appModel.updateStatus === "available" && appModel.latestReleaseUrl !== ""
+                                        highlighted: !appModel.canInstallUpdate
                                         onClicked: appModel.openRelease()
                                     }
                                 }
@@ -2963,7 +2997,16 @@ Rectangle {
                     activeFocusOnTab: true
                     Accessible.name: root.format(appModel.strings.update_available, {version: appModel.latestVersion})
                     Accessible.role: Accessible.Button
-                    onClicked: appModel.openRelease()
+                    onClicked: {
+                        if (appModel.canInstallUpdate) {
+                            root.currentPage = 4
+                            Qt.callLater(function() {
+                                settingsPage.contentItem.contentY = Math.max(0, settingsPage.contentItem.contentHeight - settingsPage.contentItem.height)
+                            })
+                        } else {
+                            appModel.openRelease()
+                        }
+                    }
                     FocusFrame { }
                     contentItem: Text {
                         text: footerUpdateLink.text

@@ -70,6 +70,7 @@ from .pokemon import (
 from .state import GameState, companion_progress_percent, owned_representative_options, plan_rare_candy_use, recent_bag_activity
 from .usage import PROVIDER_LABELS, scan_month_history
 from .updates import UpdateState
+from .update_install import install_supported
 from .version import build_identity
 from .windows import APP_NAME, autostart_enabled, is_isolated_profile, set_autostart
 
@@ -168,6 +169,7 @@ class QmlViewModel(QObject):
     monthHistoryRequested = Signal()
     checkUpdatesRequested = Signal()
     openReleaseRequested = Signal()
+    installUpdateRequested = Signal()
 
     def __init__(self, state: GameState, settings: QSettings, api: PokeAPIClient):
         super().__init__()
@@ -199,6 +201,9 @@ class QmlViewModel(QObject):
             "updateStatus": "idle",
             "latestVersion": "",
             "latestReleaseUrl": "",
+            "canInstallUpdate": False,
+            "updateProgress": 0,
+            "updateDetail": "",
             "feedbackText": "",
             "toastText": "",
             "toastShiny": False,
@@ -321,6 +326,9 @@ class QmlViewModel(QObject):
     updateStatus = Property(str, lambda self: self._values["updateStatus"], notify=dataChanged)
     latestVersion = Property(str, lambda self: self._values["latestVersion"], notify=dataChanged)
     latestReleaseUrl = Property(str, lambda self: self._values["latestReleaseUrl"], notify=dataChanged)
+    canInstallUpdate = Property(bool, lambda self: self._values["canInstallUpdate"], notify=dataChanged)
+    updateProgress = Property(int, lambda self: self._values["updateProgress"], notify=dataChanged)
+    updateDetail = Property(str, lambda self: self._values["updateDetail"], notify=dataChanged)
     feedbackText = Property(
         str, lambda self: self._values["feedbackText"], notify=dataChanged
     )
@@ -1279,6 +1287,9 @@ class QmlViewModel(QObject):
         self._values["updateStatus"] = state.status
         self._values["latestVersion"] = state.version
         self._values["latestReleaseUrl"] = state.url
+        self._values["canInstallUpdate"] = state.asset is not None and install_supported()
+        self._values["updateProgress"] = state.progress
+        self._values["updateDetail"] = state.detail
         self.dataChanged.emit()
 
     @Slot()
@@ -1288,6 +1299,10 @@ class QmlViewModel(QObject):
     @Slot()
     def openRelease(self) -> None:
         self.openReleaseRequested.emit()
+
+    @Slot()
+    def installUpdate(self) -> None:
+        self.installUpdateRequested.emit()
 
     def show_feedback(self, text: str) -> None:
         self._set("feedbackText", text)

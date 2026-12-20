@@ -133,6 +133,7 @@ from .pet_logic import PET_DEFAULT_SIZE, PET_MAX_SIZE, PET_MIN_SIZE, PET_SIZE_ST
 from .pokemon import EGG_HATCH_THRESHOLD, PokeAPIClient, egg_price, phase_threshold
 from .qml_ui import QmlMainWindow
 from .updates import UpdateChecker
+from .update_install import install_supported, launch_updater, prepare_update, read_journal, write_journal
 from .state import (
     GameState,
     StateStore,
@@ -166,7 +167,7 @@ class RefreshResult:
     reveal_ball_path: Path | None = None
 
 
-def application_settings() -> QSettings:
+def application_settings(*, migrate: bool = True) -> QSettings:
     """Use an isolated INI backend for QA while preserving production registry settings."""
     if is_isolated_profile():
         path = state_dir() / "settings.ini"
@@ -174,7 +175,8 @@ def application_settings() -> QSettings:
         settings = QSettings(str(path), QSettings.Format.IniFormat)
     else:
         settings = QSettings("PokeTokenBar", "PokeTokenBar-Windows")
-    _migrate_legacy_settings(settings)
+    if migrate:
+        _migrate_legacy_settings(settings)
     return settings
 
 
@@ -286,6 +288,9 @@ def theme_stylesheet(theme: str) -> str:
 class Bridge(QObject):
     refreshed = Signal(object)
     failed = Signal(str)
+    updateProgress = Signal(str, int)
+    updatePrepared = Signal(object)
+    updateFailed = Signal(str)
 
 
 def _pokeball_pixmap(size: int) -> QPixmap:
@@ -2019,19 +2024,24 @@ class MainWindow(QMainWindow):
 
 
 class TrayController(QObject):
-    def __init__(self, app: QApplication):
+    def __init__(self, app: QApplication, *, awaiting_update_confirmation: bool = False):
         super().__init__()
         self.app = app
-        self.settings = application_settings()
+        self.settings = application_settings(migrate=not awaiting_update_confirmation)
         self.store = StateStore()
         self.usage_archive_path = self.store.path.with_name("usage-history.sqlite3")
         self.state = self.store.load()
-        self.store.ensure_daily_on_open()
+        if not awaiting_update_confirmation:
+            self.store.ensure_daily_on_open()
         self.api = PokeAPIClient(_data_cache_dir())
         self.state_lock = threading.Lock()
         self.bridge = Bridge()
         self.bridge.refreshed.connect(self._on_refreshed)
         self.bridge.failed.connect(self._on_failed)
+        self.bridge.updateProgress.connect(self._update_progress)
+        self.bridge.updatePrepared.connect(self._update_prepared)
+        self.bridge.updateFailed.connect(self._update_failed)
+        self.update_closing = False
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="poketokenbar-refresh")
         self.refresh_running = False
         self.refresh_pending = False
@@ -2097,6 +2107,7 @@ class TrayController(QObject):
         self.update_checker.stateChanged.connect(self.window.view_model.set_update_state)
         self.window.view_model.checkUpdatesRequested.connect(self.update_checker.check_now)
         self.window.view_model.openReleaseRequested.connect(self._open_release)
+        self.window.view_model.installUpdateRequested.connect(self._install_update)
         self._wire_shop_buttons()
         self._apply_theme()
 
@@ -2127,7 +2138,8 @@ class TrayController(QObject):
             action.setText(translated_text(self.state.language, key))
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._tray_activated)
-        self.tray.show()
+        if not awaiting_update_confirmation:
+            self.tray.show()
 
         self.floating_pet = FloatingPetController(
             self.app,
@@ -2150,9 +2162,14 @@ class TrayController(QObject):
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
-        self._reschedule()
         self.stale_timer = QTimer(self)
         self.stale_timer.timeout.connect(self._check_staleness)
+        if not awaiting_update_confirmation:
+            self.start_services()
+
+    def start_services(self) -> None:
+        self.tray.show()
+        self._reschedule()
         self.stale_timer.start(60_000)
         QTimer.singleShot(0, self.refresh)
         QTimer.singleShot(0, self.update_checker.start_automatic)
@@ -2461,6 +2478,74 @@ class TrayController(QObject):
         if state.status == "available" and state.url:
             QDesktopServices.openUrl(QUrl(state.url))
 
+    def _install_update(self) -> None:
+        state = self.update_checker.state
+        if state.status != "available" or state.asset is None or not install_supported():
+            return
+        language = self.state.language
+        if QMessageBox.question(
+            self.window, translated_text(language, "update_install"),
+            translated_text(language, "update_confirm", version=state.version),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self.update_checker.install_status("downloading")
+
+        def worker() -> None:
+            try:
+                work = prepare_update(
+                    Path(sys.executable).resolve().parent, state.version, state.asset,
+                    self.bridge.updateProgress.emit,
+                )
+                self.bridge.updatePrepared.emit(work)
+            except Exception as exc:
+                self.bridge.updateFailed.emit(str(exc))
+
+        threading.Thread(target=worker, name="poketokenbar-update", daemon=True).start()
+
+    def _update_progress(self, status: str, progress: int) -> None:
+        self.update_checker.install_status(status, progress)
+
+    def _update_failed(self, detail: str) -> None:
+        self.update_checker.install_status("install_error", detail=detail)
+
+    def _update_prepared(self, work: Path) -> None:
+        self.update_checker.install_status("installing", 100)
+        self.update_closing = True
+        self.timer.stop()
+        self.stale_timer.stop()
+        self.window.setEnabled(False)
+        self._finish_update_shutdown(work)
+
+    def _finish_update_shutdown(self, work: Path) -> None:
+        if self.refresh_running:
+            QTimer.singleShot(200, lambda: self._finish_update_shutdown(work))
+            return
+        try:
+            self.window.save_window_geometry()
+            self.settings.sync()
+            if self.settings.status() != QSettings.Status.NoError:
+                raise OSError("Application settings could not be saved")
+            launch_updater(work)
+        except Exception as exc:
+            # The installation has not been modified. Keep the app usable and
+            # cancel the prepared transaction so a subsequent check can retry.
+            try:
+                write_journal(work, read_journal(work), "rolled_back")
+            except OSError:
+                pass
+            self.update_closing = False
+            self.window.setEnabled(True)
+            self._reschedule()
+            self.stale_timer.start(60_000)
+            self._update_failed(str(exc))
+            return
+        self.floating_pet.shutdown()
+        self.tray.hide()
+        self.executor.shutdown(wait=True, cancel_futures=True)
+        self.app.quit()
+
     def show_window(self) -> None:
         if self.last_result is None:
             self.window_open_pending = True
@@ -2483,6 +2568,8 @@ class TrayController(QObject):
             )
 
     def refresh(self) -> None:
+        if getattr(self, "update_closing", False):
+            return
         if self.refresh_running:
             self.refresh_pending = True
             return
@@ -2829,6 +2916,9 @@ class TrayController(QObject):
             self.refresh()
 
     def quit(self) -> None:
+        checker = getattr(self, "update_checker", None)
+        if checker is not None and checker.state.status in {"downloading", "verifying", "installing"}:
+            return
         if isinstance(self.window, QmlMainWindow):
             self.window.save_window_geometry()
         # Every state mutation and refresh is already persisted. Saving again here
