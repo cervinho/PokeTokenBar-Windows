@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import threading
+from time import monotonic
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -24,6 +25,7 @@ from PySide6.QtCore import (
     QTimer,
     QUrl,
     Signal,
+    Slot,
 )
 from PySide6.QtGui import (
     QAction,
@@ -2038,9 +2040,9 @@ class TrayController(QObject):
         self.bridge = Bridge()
         self.bridge.refreshed.connect(self._on_refreshed)
         self.bridge.failed.connect(self._on_failed)
-        self.bridge.updateProgress.connect(self._update_progress)
-        self.bridge.updatePrepared.connect(self._update_prepared)
-        self.bridge.updateFailed.connect(self._update_failed)
+        self.bridge.updateProgress.connect(self._update_progress, Qt.ConnectionType.QueuedConnection)
+        self.bridge.updatePrepared.connect(self._update_prepared, Qt.ConnectionType.QueuedConnection)
+        self.bridge.updateFailed.connect(self._update_failed, Qt.ConnectionType.QueuedConnection)
         self.update_closing = awaiting_update_confirmation
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="poketokenbar-refresh")
         self.refresh_running = False
@@ -2488,20 +2490,26 @@ class TrayController(QObject):
             self._update_failed(self.store.load_error)
             return
         language = self.state.language
-        if QMessageBox.question(
-            self.window, translated_text(language, "update_install"),
-            translated_text(language, "update_confirm", version=state.version),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        ) != QMessageBox.StandardButton.Yes:
-            return
         self.update_checker.install_status("downloading")
 
         def worker() -> None:
+            last_status = ""
+            last_progress = -1
+            last_emitted = 0.0
+
+            def progress(status: str, value: int) -> None:
+                nonlocal last_status, last_progress, last_emitted
+                now = monotonic()
+                if status != last_status or (value != last_progress and (
+                    value == 100 or now - last_emitted >= 0.15
+                )):
+                    self.bridge.updateProgress.emit(status, value)
+                    last_status, last_progress, last_emitted = status, value, now
+
             try:
                 work = prepare_update(
                     Path(sys.executable).resolve().parent, state.version, state.asset,
-                    self.bridge.updateProgress.emit, language=language,
+                    progress, language=language,
                 )
                 self.bridge.updatePrepared.emit(work)
             except Exception as exc:
@@ -2509,19 +2517,22 @@ class TrayController(QObject):
 
         threading.Thread(target=worker, name="poketokenbar-update", daemon=True).start()
 
+    @Slot(str, int)
     def _update_progress(self, status: str, progress: int) -> None:
         self.update_checker.install_status(status, progress)
 
+    @Slot(str)
     def _update_failed(self, detail: str) -> None:
         self.update_checker.install_status("install_error", detail=detail)
 
+    @Slot(object)
     def _update_prepared(self, work: Path) -> None:
         self.update_checker.install_status("installing", 100)
         self.update_closing = True
         self.timer.stop()
         self.stale_timer.stop()
         self.window.setEnabled(False)
-        self._finish_update_shutdown(work)
+        QTimer.singleShot(200, lambda: self._finish_update_shutdown(work))
 
     def _finish_update_shutdown(self, work: Path) -> None:
         if self.refresh_running:

@@ -73,18 +73,27 @@ class _ReleaseRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def verify_archive(path: Path, asset: ReleaseAsset) -> None:
+def verify_archive(path: Path, asset: ReleaseAsset, progress: Callable[[int], None] | None = None) -> None:
     if path.stat().st_size != asset.size:
         raise ValueError("Release download size does not match GitHub")
     digest = hashlib.sha256()
+    verified = 0
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
+            verified += len(chunk)
+            if progress is not None:
+                progress(min(99, verified * 100 // asset.size))
     if digest.hexdigest() != asset.sha256:
         raise ValueError("Release download SHA-256 does not match GitHub")
+    if progress is not None:
+        progress(100)
 
 
-def download_archive(asset: ReleaseAsset, destination: Path, progress: Callable[[int], None]) -> None:
+def download_archive(
+    asset: ReleaseAsset, destination: Path, progress: Callable[[int], None],
+    *, verify_progress: Callable[[int], None] | None = None,
+) -> None:
     if not asset.url.startswith(RELEASE_ROOT) or not _trusted_download_url(asset.url):
         raise ValueError("Invalid release download URL")
     request = urllib.request.Request(asset.url, headers={"User-Agent": "PokeTokenBar-Windows"})
@@ -99,8 +108,13 @@ def download_archive(asset: ReleaseAsset, destination: Path, progress: Callable[
                 raise ValueError("Release download exceeds its published size")
             target.write(chunk)
             progress(min(99, received * 100 // asset.size))
-    verify_archive(destination, asset)
-    progress(100)
+    if verify_progress is None:
+        verify_archive(destination, asset)
+        progress(100)
+    else:
+        progress(100)
+        verify_progress(0)
+        verify_archive(destination, asset, verify_progress)
 
 
 def _member_path(member: zipfile.ZipInfo) -> PurePosixPath:
@@ -138,6 +152,10 @@ def validate_install(folder: Path, version: str | None = None, *, release: bool 
         if path.name != "_internal" and not path.is_file():
             raise ValueError("Unexpected installation entry")
     manifest = json.loads((folder / "build-info.json").read_text(encoding="utf-8-sig"))
+    return _validate_manifest(manifest, version, release=release)
+
+
+def _validate_manifest(manifest: object, version: str | None, *, release: bool) -> dict:
     if (not isinstance(manifest, dict) or not isinstance(manifest.get("version"), str)
             or not re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"])
             or (version is not None and manifest["version"] != version.removeprefix("v"))):
@@ -148,33 +166,59 @@ def validate_install(folder: Path, version: str | None = None, *, release: bool 
     return manifest
 
 
+def _validated_members(package: zipfile.ZipFile, parent: Path, tag: str) -> list[tuple[zipfile.ZipInfo, PurePosixPath]]:
+    members = package.infolist()
+    expanded = sum(member.file_size for member in members)
+    if expanded > MAX_EXPANDED_BYTES or shutil.disk_usage(parent).free < expanded:
+        raise ValueError("Release is too large or there is insufficient disk space")
+    paths = {}
+    seen = set()
+    files = set()
+    validated = []
+    for member in members:
+        path = _member_path(member)
+        if path.parts[0] not in PACKAGE_FILES | {"_internal"}:
+            raise ValueError(f"Unexpected release content: {path}")
+        if path.parts[0] in PACKAGE_FILES and (len(path.parts) != 1 or member.is_dir()):
+            raise ValueError(f"Invalid release file: {path}")
+        key = str(path).casefold()
+        if key in seen:
+            raise ValueError(f"Duplicate ZIP member: {path}")
+        seen.add(key)
+        # Windows treats all components case-insensitively.
+        for ancestor in (path, *path.parents):
+            prior = paths.setdefault(str(ancestor).casefold(), str(ancestor))
+            if prior != str(ancestor):
+                raise ValueError(f"Conflicting ZIP paths: {path}")
+        if not member.is_dir():
+            files.add(path)
+        validated.append((member, path))
+    if not {PurePosixPath(name) for name in (EXE_NAME, UPDATER_NAME, "build-info.json")} <= files:
+        raise ValueError("Release is missing the application, updater or build manifest")
+    if not any(path.parts[0] == "_internal" and len(path.parts) > 1 for path in files):
+        raise ValueError("Application runtime is missing")
+    if any(ancestor in files for path in files for ancestor in path.parents):
+        raise ValueError("Release contains a file used as a directory")
+    manifest_entry = package.getinfo("build-info.json")
+    if manifest_entry.file_size > 64 * 1024:
+        raise ValueError("Release build identity is too large")
+    _validate_manifest(json.loads(package.read(manifest_entry).decode("utf-8-sig")), tag, release=True)
+    return validated
+
+
+def validate_release_archive(archive: Path, tag: str) -> None:
+    """Validate the verified archive's layout and manifest without extracting it twice."""
+    with zipfile.ZipFile(archive) as package:
+        _validated_members(package, archive.parent, tag)
+
+
 def extract_release(archive: Path, staging: Path, tag: str) -> None:
     """Extract only the expected layout; reject Windows aliases and ZIP traversal."""
     with zipfile.ZipFile(archive) as package:
-        members = package.infolist()
-        expanded = sum(member.file_size for member in members)
-        if expanded > MAX_EXPANDED_BYTES or shutil.disk_usage(staging.parent).free < expanded:
-            raise ValueError("Release is too large or there is insufficient disk space")
-        paths = {}
-        seen = set()
-        for member in members:
-            path = _member_path(member)
-            if path.parts[0] not in PACKAGE_FILES | {"_internal"}:
-                raise ValueError(f"Unexpected release content: {path}")
-            if path.parts[0] in PACKAGE_FILES and (len(path.parts) != 1 or member.is_dir()):
-                raise ValueError(f"Invalid release file: {path}")
-            key = str(path).casefold()
-            if key in seen:
-                raise ValueError(f"Duplicate ZIP member: {path}")
-            seen.add(key)
-            # Windows treats all components case-insensitively.
-            for parent in (path, *path.parents):
-                prior = paths.setdefault(str(parent).casefold(), str(parent))
-                if prior != str(parent):
-                    raise ValueError(f"Conflicting ZIP paths: {path}")
+        members = _validated_members(package, staging.parent, tag)
         staging.mkdir()
-        for member in members:
-            target = staging.joinpath(*_member_path(member).parts)
+        for member, path in members:
+            target = staging.joinpath(*path.parts)
             if member.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
                 continue

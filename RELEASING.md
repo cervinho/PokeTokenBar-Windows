@@ -30,7 +30,8 @@ For later releases, bump the one source version before merging and repeat the ex
   the local archive. Publish the separate checksum file as usual.
 - The application checks that the asset belongs to that normal Release via HTTPS,
   verifies its size and SHA-256 from GitHub, validates its Windows ZIP layout and
-  tagged build manifest, and extracts it before shutdown. A missing digest or
+  tagged build manifest before shutdown. The independent updater verifies the ZIP
+  again and extracts it once while displaying its own progress window. A missing digest or
   unsupported installation leaves the manual Release link available.
 - The independent updater retains the whole previous program directory until the
   candidate reports that its QML window rendered, its startup services initialized,

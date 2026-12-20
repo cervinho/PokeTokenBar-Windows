@@ -147,6 +147,7 @@ class _ButtonProxy(QObject):
 
 class QmlViewModel(QObject):
     dataChanged = Signal()
+    updateChanged = Signal()
     revealChanged = Signal()
 
     refreshRequested = Signal()
@@ -324,13 +325,13 @@ class QmlViewModel(QObject):
     dataStatus = Property(str, lambda self: self._values["dataStatus"], notify=dataChanged)
     versionShort = Property(str, lambda self: self._values["versionShort"], notify=dataChanged)
     buildVersion = Property(str, lambda self: self._values["buildVersion"], notify=dataChanged)
-    updateStatus = Property(str, lambda self: self._values["updateStatus"], notify=dataChanged)
-    latestVersion = Property(str, lambda self: self._values["latestVersion"], notify=dataChanged)
-    latestReleaseUrl = Property(str, lambda self: self._values["latestReleaseUrl"], notify=dataChanged)
-    canInstallUpdate = Property(bool, lambda self: self._values["canInstallUpdate"], notify=dataChanged)
-    updateProgress = Property(int, lambda self: self._values["updateProgress"], notify=dataChanged)
-    updateDetail = Property(str, lambda self: self._values["updateDetail"], notify=dataChanged)
-    updateFixture = Property(bool, lambda self: self._values["updateFixture"], notify=dataChanged)
+    updateStatus = Property(str, lambda self: self._values["updateStatus"], notify=updateChanged)
+    latestVersion = Property(str, lambda self: self._values["latestVersion"], notify=updateChanged)
+    latestReleaseUrl = Property(str, lambda self: self._values["latestReleaseUrl"], notify=updateChanged)
+    canInstallUpdate = Property(bool, lambda self: self._values["canInstallUpdate"], notify=updateChanged)
+    updateProgress = Property(int, lambda self: self._values["updateProgress"], notify=updateChanged)
+    updateDetail = Property(str, lambda self: self._values["updateDetail"], notify=updateChanged)
+    updateFixture = Property(bool, lambda self: self._values["updateFixture"], notify=updateChanged)
     feedbackText = Property(
         str, lambda self: self._values["feedbackText"], notify=dataChanged
     )
@@ -1295,7 +1296,7 @@ class QmlViewModel(QObject):
         self._values["updateProgress"] = state.progress
         self._values["updateDetail"] = state.detail
         self._values["updateFixture"] = state.fixture
-        self.dataChanged.emit()
+        self.updateChanged.emit()
 
     @Slot()
     def checkUpdates(self) -> None:

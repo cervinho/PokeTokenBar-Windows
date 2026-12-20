@@ -25,6 +25,7 @@ from poketokenbar_windows.qml_ui import QmlMainWindow
 from poketokenbar_windows.state import CatchRecord, GameState, MonState
 from poketokenbar_windows.ui import RefreshResult
 from poketokenbar_windows.updates import UpdateState
+from poketokenbar_windows.update_package import ReleaseAsset
 
 
 class LocalSprites:
@@ -231,6 +232,51 @@ class QmlKeyboardTests(unittest.TestCase):
         self.window.view_model.set_status("Updating…")
         QTest.qWait(10)
         self.assertEqual(dot.property("color"), self.root.property("warningColor"))
+
+    def test_amber_update_dot_and_galician_confirmation(self):
+        model = self.window.view_model
+        model.setLanguage("gl")
+        with patch("poketokenbar_windows.qml_ui.install_supported", return_value=True):
+            model.set_update_state(UpdateState(
+                "available", "v1.4.0", "https://github.com/cervinho/PokeTokenBar-Windows/releases/tag/v1.4.0",
+                asset=ReleaseAsset("fixture", "a" * 64, 500),
+            ))
+        QTest.qWait(20)
+        link = self.root.findChild(QObject, "footerUpdateLink")
+        dot = self.root.findChild(QObject, "footerUpdateDot")
+        tooltip = self.root.findChild(QObject, "footerUpdateTooltip")
+        self.assertEqual(link.property("text"), "")
+        self.assertEqual(dot.property("color"), self.root.property("warningColor"))
+        self.assertIn("v1.4.0", tooltip.property("text"))
+        self.assertEqual(self.root.findChild(QObject, "footerVersion").property("text"), model.versionShort)
+        self.activate("Nova versión dispoñible: v1.4.0")
+        self.assertEqual(self.root.property("currentPage"), 4)
+        QTest.qWait(30)
+        requested = QSignalSpy(model.installUpdateRequested)
+        self.activate("Descargar e instalar")
+        popup = self.root.findChild(QObject, "updateInstallPopup")
+        self.assertTrue(popup.property("opened"))
+        self.assertIn("v1.4.0", popup.property("questionText"))
+        self.assertEqual(popup.property("confirmText"), "Descargar e instalar")
+        self.assertEqual(popup.findChild(QObject, "actionCancelButton").property("text"), "Cancelar")
+        self.key(Qt.Key_Escape)
+        self.assertEqual(requested.count(), 0)
+        self.activate("Descargar e instalar")
+        confirm = popup.findChild(QObject, "actionConfirmButton")
+        confirm.forceActiveFocus(Qt.TabFocusReason)
+        self.key(Qt.Key_Space)
+        self.assertEqual(requested.count(), 1)
+
+    def test_download_progress_only_notifies_update_bindings(self):
+        model = self.window.view_model
+        general = QSignalSpy(model.dataChanged)
+        updates = QSignalSpy(model.updateChanged)
+        for value in (0, 19, 53, 100):
+            model.set_update_state(UpdateState("downloading", progress=value))
+        QTest.qWait(20)
+        self.assertEqual(general.count(), 0)
+        self.assertEqual(updates.count(), 4)
+        self.assertEqual(model.updateProgress, 100)
 
     def test_tab_and_backtab_keep_every_page_control_named_and_on_screen(self):
         for width in (520, 820):

@@ -152,5 +152,7 @@ class UpdateChecker(QObject):
         self._set_state(interpret_latest_release(status, body, error, self.identity))
 
     def _set_state(self, state: UpdateState) -> None:
+        if state == self.state:
+            return
         self.state = state
         self.stateChanged.emit(state)

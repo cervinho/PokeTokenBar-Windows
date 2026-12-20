@@ -18,13 +18,14 @@ import time
 from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Callable
 from uuid import uuid4
 
 from .backups import atomic_write
 from .instance import InstanceAlreadyRunning, exclusive_state_instance
 from .update_package import (
     EXE_NAME, UPDATER_NAME, ReleaseAsset, download_archive, extract_release,
-    validate_install, verify_archive,
+    validate_install, validate_release_archive, verify_archive,
 )
 from .windows import RUN_KEY, cache_dir, hidden_subprocess_kwargs, is_isolated_profile, state_dir
 
@@ -154,12 +155,15 @@ def prepare_update(install: Path, tag: str, asset: ReleaseAsset, progress, *, la
                     target.write(chunk)
                     received += len(chunk)
                     progress("downloading", min(99, received * 100 // max(1, asset.size)))
-            verify_archive(archive, asset)
             progress("downloading", 100)
+            progress("verifying", 0)
+            verify_archive(archive, asset, lambda value: progress("verifying", value))
         else:
-            download_archive(asset, archive, lambda value: progress("downloading", value))
-        progress("verifying", 100)
-        extract_release(archive, work / "staged", tag)
+            download_archive(
+                asset, archive, lambda value: progress("downloading", value),
+                verify_progress=lambda value: progress("verifying", value),
+            )
+        validate_release_archive(archive, tag)
         shutil.copy2(install / UPDATER_NAME, work / UPDATER_NAME)
         journal = {
             "install": str(install), "state": str(state_dir().resolve()),
@@ -427,18 +431,23 @@ def _fault(journal: dict, point: str) -> None:
         raise RuntimeError(f"Test fixture: {point}")
 
 
-def execute_update(work: Path, journal: dict) -> None:
+def execute_update(work: Path, journal: dict, progress: Callable[[str], None]) -> None:
     install = Path(journal["install"])
     state = Path(journal["state"])
     previous = work / "previous"
     if transaction_dir(install) != work or install.resolve() != install:
         raise ValueError("Update journal does not match the installation")
     validate_install(install, journal["source"])
+    progress("update_verifying")
     verify_archive(work / "release.zip", ReleaseAsset("", journal["sha256"], journal["size"]))
-    # Extract from verified bytes again, independently of the downloading process.
-    shutil.rmtree(work / "staged")
+    # Extract once from independently verified bytes. A legacy prepared update
+    # may already contain a staging directory; never trust those staged files.
+    if (work / "staged").exists():
+        shutil.rmtree(work / "staged")
+    progress("update_extracting")
     extract_release(work / "release.zip", work / "staged", journal["target"])
     with exclusive_state_instance(state / "state.json"):
+        progress("update_backup")
         backup = permanent_backup(journal)
         journal["backup"] = str(backup)
         write_journal(work, journal, "backed_up")
@@ -447,12 +456,14 @@ def execute_update(work: Path, journal: dict) -> None:
         # recovery remains available if both processes are stopped (e.g. power loss).
         if os.name == "nt":
             _spawn([str(work / UPDATER_NAME), "--watch", str(os.getpid())], work)
+        progress("update_replacing")
         _fault(journal, "fail-before-swap")
         _rename_with_retry(install, previous)
         _fault(journal, "interrupt-after-old")
         _rename_with_retry(work / "staged", install)
         write_journal(work, journal, "installed")
         _fault(journal, "interrupt-after-new")
+    progress("update_restarting")
     child = _launch_application(install, journal, handshake=True)
     try:
         for _ in range(STARTUP_TIMEOUT * 4):
@@ -513,7 +524,10 @@ def _cleanup(work: Path, journal: dict) -> None:
     _recovery_registration(work, journal, False)
 
 
-def run_updater(work: Path, apply: bool, parent_pid: int = 0) -> int:
+def run_updater(
+    work: Path, apply: bool, parent_pid: int = 0,
+    progress: Callable[[str], None] = lambda _phase: None,
+) -> int:
     """Run outside the application. An interrupted attempt always rolls back."""
     journal = {}
     try:
@@ -527,19 +541,22 @@ def run_updater(work: Path, apply: bool, parent_pid: int = 0) -> int:
                     _reopen_previous(work, journal)
                 _cleanup(work, journal)
                 return 0
+            progress("update_waiting")
             _wait_for_process(parent_pid)
             try:
                 if apply and journal["phase"] == "prepared":
-                    execute_update(work, journal)
+                    execute_update(work, journal, progress)
                 else:
                     raise RuntimeError("An interrupted update was detected")
             except Exception as exc:
                 atomic_write(work / "error.txt", str(exc))
+                progress("update_recovering")
                 _rollback(work, journal)
                 _reopen_previous(work, journal)
                 _cleanup(work, journal)
                 _notify(_recovery_message(journal, exc, work, restored=True), isolated=journal["isolated"])
                 return 1
+            progress("update_finishing")
             _cleanup(work, journal)
             return 0
     except InstanceAlreadyRunning:
@@ -563,5 +580,17 @@ def main() -> int:
     work = Path(sys.executable).resolve().parent
     if arguments.watch:
         _wait_for_process(arguments.parent_pid, timeout=0)
+    try:
+        journal = read_journal(work)
+    except (OSError, ValueError):
+        return run_updater(work, arguments.apply, 0 if arguments.watch else arguments.parent_pid)
+    if journal.get("phase") in DONE_PHASES:
         return run_updater(work, False)
-    return run_updater(work, arguments.apply, arguments.parent_pid)
+    from .update_progress import run_with_progress
+
+    return run_with_progress(
+        journal.get("language", "en"),
+        lambda progress: run_updater(
+            work, arguments.apply, 0 if arguments.watch else arguments.parent_pid, progress
+        ),
+    )

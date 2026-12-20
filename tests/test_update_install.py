@@ -14,7 +14,7 @@ from poketokenbar_windows import update_install as install
 from poketokenbar_windows.instance import exclusive_state_instance
 from poketokenbar_windows.update_package import (
     ASSET_NAME, EXE_NAME, RELEASE_ROOT, UPDATER_NAME, ReleaseAsset,
-    extract_release, release_asset, verify_archive,
+    extract_release, release_asset, validate_release_archive, verify_archive,
 )
 
 
@@ -68,7 +68,13 @@ class PackageTests(unittest.TestCase):
             root = Path(temp)
             path = root / "release.zip"
             asset = archive(path, "1.4.0")
-            verify_archive(path, asset)
+            progress = []
+            verify_archive(path, asset, progress.append)
+            self.assertEqual(progress[-1], 100)
+            validate_release_archive(path, "v1.4.0")
+            self.assertEqual(set(root.iterdir()), {path})
+            with self.assertRaisesRegex(ValueError, "identity"):
+                validate_release_archive(path, "v1.5.0")
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 verify_archive(path, ReleaseAsset("", "0" * 64, asset.size))
             with self.assertRaisesRegex(ValueError, "size"):
@@ -87,6 +93,8 @@ class PackageTests(unittest.TestCase):
                 root = Path(temp)
                 path = root / "release.zip"
                 archive(path, "1.4.0", {member: "bad"})
+                with self.assertRaises(ValueError):
+                    validate_release_archive(path, "v1.4.0")
                 with self.assertRaises(ValueError):
                     extract_release(path, root / "staged", "v1.4.0")
                 self.assertFalse((root / "escape").exists())
@@ -117,7 +125,8 @@ class TransactionTests(unittest.TestCase):
         (self.state / "settings.ini").write_bytes(b"settings")
         (self.state / "usage-history.sqlite3").write_bytes(b"history")
         asset = archive(self.work / "release.zip", "1.4.0")
-        extract_release(self.work / "release.zip", self.work / "staged", "v1.4.0")
+        # A newly prepared transaction only contains the verified archive.
+        validate_release_archive(self.work / "release.zip", "v1.4.0")
         self.journal = {
             "install": str(self.install), "state": str(self.state), "cache": str(self.root / "cache"),
             "source": "1.3.0", "target": "1.4.0", "token": "token123456",
@@ -156,12 +165,30 @@ class TransactionTests(unittest.TestCase):
             return child
 
         self.launch.side_effect = healthy
-        self.assertEqual(install.run_updater(self.work, True), 0)
+        phases = []
+        self.assertEqual(install.run_updater(self.work, True, progress=phases.append), 0)
+        self.assertEqual(phases, [
+            "update_waiting", "update_verifying", "update_extracting", "update_backup",
+            "update_replacing", "update_restarting", "update_finishing",
+        ])
         self.assertEqual(install.read_journal(self.work)["phase"], "committed")
         self.assertEqual((self.install / EXE_NAME).read_bytes(), b"1.4.0")
         self.assertFalse((self.work / "previous").exists())
         self.assertEqual((self.state / "state.json").read_bytes(), self.original)
         self.check_permanent_backup()
+
+    def test_existing_prepared_transactions_extract_a_fresh_copy(self):
+        extract_release(self.work / "release.zip", self.work / "staged", "v1.4.0")
+        (self.work / "staged" / EXE_NAME).write_bytes(b"unexpected staged bytes")
+        def healthy(folder, journal, *, handshake=False):
+            self.assertEqual((folder / EXE_NAME).read_bytes(), b"1.4.0")
+            (self.work / install.READY).write_text(journal["token"], encoding="utf-8")
+            (self.work / install.ACTIVE).write_text(journal["token"], encoding="utf-8")
+            child = Mock()
+            child.poll.return_value = None
+            return child
+        self.launch.side_effect = healthy
+        self.assertEqual(install.run_updater(self.work, True), 0)
 
     def test_ui_ready_but_startup_services_fail_still_rolls_back(self):
         def partial_start(_folder, journal, *, handshake=False):

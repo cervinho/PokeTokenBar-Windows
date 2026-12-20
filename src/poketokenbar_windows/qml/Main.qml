@@ -177,8 +177,9 @@ Rectangle {
             RowLayout {
                 Layout.alignment: Qt.AlignRight
                 spacing: 8
-                AppButton { text: appModel.strings.cancel; onClicked: actionPopup.close() }
+                AppButton { objectName: "actionCancelButton"; text: appModel.strings.cancel; onClicked: actionPopup.close() }
                 AppButton {
+                    objectName: "actionConfirmButton"
                     text: actionPopup.confirmText
                     highlighted: true
                     onClicked: {
@@ -280,6 +281,16 @@ Rectangle {
         })
         confirmText: appModel.strings.confirm_use
         onConfirmed: appModel.useItem(itemKind)
+    }
+
+    ActionPopup {
+        id: updateInstallPopup
+        objectName: "updateInstallPopup"
+        headingText: appModel.strings.update_install
+        questionText: root.format(appModel.strings.update_confirm, {version: appModel.latestVersion})
+        detailText: appModel.strings.update_confirm_wait
+        confirmText: appModel.strings.update_install
+        onConfirmed: appModel.installUpdate()
     }
 
     Popup {
@@ -2946,7 +2957,7 @@ Rectangle {
                                         text: appModel.strings.update_install
                                         visible: appModel.updateStatus === "available" && appModel.canInstallUpdate
                                         highlighted: true
-                                        onClicked: appModel.installUpdate()
+                                        onClicked: updateInstallPopup.open()
                                     }
                                     AppButton {
                                         objectName: "viewReleaseButton"
@@ -2998,31 +3009,35 @@ Rectangle {
                     id: footerUpdateLink
                     objectName: "footerUpdateLink"
                     visible: appModel.updateStatus === "available"
-                    text: root.format(appModel.strings.update_footer, {version: appModel.latestVersion})
+                    text: ""
+                    implicitWidth: 18
                     implicitHeight: 24
-                    leftPadding: 5
-                    rightPadding: 5
+                    padding: 0
+                    hoverEnabled: true
                     activeFocusOnTab: true
                     Accessible.name: root.format(appModel.strings.update_available, {version: appModel.latestVersion})
                     Accessible.role: Accessible.Button
                     onClicked: {
-                        if (appModel.canInstallUpdate) {
-                            root.currentPage = 4
-                            Qt.callLater(function() {
-                                settingsPage.contentItem.contentY = Math.max(0, settingsPage.contentItem.contentHeight - settingsPage.contentItem.height)
-                            })
-                        } else {
-                            appModel.openRelease()
-                        }
+                        root.currentPage = 4
+                        Qt.callLater(function() {
+                            settingsPage.contentItem.contentY = Math.max(0, settingsPage.contentItem.contentHeight - settingsPage.contentItem.height)
+                        })
                     }
                     FocusFrame { }
-                    contentItem: Text {
-                        text: footerUpdateLink.text
-                        color: root.accentColor
-                        font.pixelSize: 10
-                        font.weight: Font.Medium
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                    AppToolTip {
+                        objectName: "footerUpdateTooltip"
+                        requestedVisible: footerUpdateLink.hovered || footerUpdateLink.visualFocus
+                        text: root.format(appModel.strings.update_available, {version: appModel.latestVersion})
+                    }
+                    contentItem: Item {
+                        Rectangle {
+                            objectName: "footerUpdateDot"
+                            anchors.centerIn: parent
+                            width: 7
+                            height: 7
+                            radius: width / 2
+                            color: root.warningColor
+                        }
                     }
                     background: Rectangle {
                         radius: 4
