@@ -262,7 +262,8 @@ def _recovery_registration(work: Path, journal: dict, enabled: bool) -> None:
     identity = hashlib.sha256(journal["install"].casefold().encode()).hexdigest()[:12]
     name = f"PokeTokenBar Update Recovery {identity}"
     command = subprocess.list2cmdline([str(work / UPDATER_NAME), "--recover"])
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+    access = winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, access) as key:
         if enabled:
             if len(command) > 260:
                 raise ValueError("Installation path is too long for Windows update recovery")

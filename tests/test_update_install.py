@@ -270,6 +270,20 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(Path(os.environ["PTB_STATE_DIR"]), self.state)
             self.assertEqual(Path(os.environ["PTB_CACHE_DIR"]), self.root / "cache")
 
+    @unittest.skipUnless(os.name == "nt", "Windows registry access flags")
+    def test_recovery_registration_can_durably_flush_its_own_run_value(self):
+        import winreg
+
+        self.journal["isolated"] = False
+        with patch.object(winreg, "CreateKeyEx") as create, patch.object(
+            winreg, "SetValueEx"
+        ) as set_value, patch.object(winreg, "FlushKey") as flush:
+            install._recovery_registration(self.work, self.journal, True)
+            self.assertEqual(create.call_args.args[3], winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE)
+            self.assertTrue(set_value.call_args.args[1].startswith("PokeTokenBar Update Recovery "))
+            self.assertIn("--recover", set_value.call_args.args[4])
+            flush.assert_called_once_with(create.return_value.__enter__.return_value)
+
 
 if __name__ == "__main__":
     unittest.main()
