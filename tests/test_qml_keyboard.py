@@ -25,6 +25,7 @@ from poketokenbar_windows.qml_ui import QmlMainWindow
 from poketokenbar_windows.state import CatchRecord, GameState, MonState
 from poketokenbar_windows.ui import RefreshResult
 from poketokenbar_windows.updates import UpdateState
+from poketokenbar_windows.update_package import ReleaseAsset
 
 
 class LocalSprites:
@@ -208,7 +209,8 @@ class QmlKeyboardTests(unittest.TestCase):
             self.assertGreaterEqual(panel.height() - bottom, 10)
     def test_update_states_and_data_light_are_distinct(self):
         label = self.root.findChild(QObject, "aboutUpdateStatus")
-        link = self.root.findChild(QObject, "footerUpdateLink")
+        link = self.root.findChild(QObject, "footerVersionButton")
+        arrow = self.root.findChild(QObject, "footerUpdateArrow")
         dot = self.root.findChild(QObject, "dataStatusDot")
         self.assertEqual(dot.property("color"), self.root.property("successColor"))
         self.window.view_model.set_update_state(UpdateState("available", "v1.1.0",
@@ -216,11 +218,13 @@ class QmlKeyboardTests(unittest.TestCase):
         QTest.qWait(10)
         self.assertIn("v1.1.0", label.property("text"))
         self.assertTrue(link.isVisible())
+        self.assertTrue(arrow.isVisible())
         self.assertEqual(dot.property("color"), self.root.property("successColor"))
         for state in ("no_release", "offline", "invalid"):
             self.window.view_model.set_update_state(UpdateState(state))
             QTest.qWait(10)
-            self.assertFalse(link.isVisible())
+            self.assertTrue(link.isVisible())
+            self.assertFalse(arrow.isVisible())
             self.assertNotIn("latest Release", label.property("text"))
         self.window.view_model.set_status("Data is stale · refreshing…")
         QTest.qWait(10)
@@ -231,6 +235,86 @@ class QmlKeyboardTests(unittest.TestCase):
         self.window.view_model.set_status("Updating…")
         QTest.qWait(10)
         self.assertEqual(dot.property("color"), self.root.property("warningColor"))
+
+    def test_amber_update_arrow_and_galician_confirmation(self):
+        model = self.window.view_model
+        model.setLanguage("gl")
+        with patch("poketokenbar_windows.qml_ui.install_supported", return_value=True):
+            model.set_update_state(UpdateState(
+                "available", "v1.4.0", "https://github.com/cervinho/PokeTokenBar-Windows/releases/tag/v1.4.0",
+                asset=ReleaseAsset("fixture", "a" * 64, 500),
+            ))
+        QTest.qWait(20)
+        link = self.root.findChild(QObject, "footerVersionButton")
+        arrow = self.root.findChild(QObject, "footerUpdateArrow")
+        tooltip = self.root.findChild(QObject, "footerVersionTooltip")
+        self.assertEqual(link.property("text"), model.versionShort)
+        self.assertEqual(arrow.property("strokeColor"), self.root.property("warningColor"))
+        self.assertIn("v1.4.0", tooltip.property("text"))
+        self.assertEqual(self.root.findChild(QObject, "footerVersion").property("text"), model.versionShort)
+        self.activate("Nova versión dispoñible: v1.4.0")
+        self.assertEqual(self.root.property("currentPage"), 4)
+        QTest.qWait(30)
+        requested = QSignalSpy(model.installUpdateRequested)
+        self.activate("Descargar e instalar")
+        popup = self.root.findChild(QObject, "updateInstallPopup")
+        self.assertTrue(popup.property("opened"))
+        self.assertIn("v1.4.0", popup.property("questionText"))
+        self.assertEqual(popup.property("confirmText"), "Descargar e instalar")
+        self.assertEqual(popup.findChild(QObject, "actionCancelButton").property("text"), "Cancelar")
+        self.key(Qt.Key_Escape)
+        self.assertEqual(requested.count(), 0)
+        self.activate("Descargar e instalar")
+        confirm = popup.findChild(QObject, "actionConfirmButton")
+        confirm.forceActiveFocus(Qt.TabFocusReason)
+        self.key(Qt.Key_Space)
+        self.assertEqual(requested.count(), 1)
+
+    def test_version_button_always_opens_about_from_text_or_arrow(self):
+        model = self.window.view_model
+        model.setLanguage("gl")
+        link = self.root.findChild(QObject, "footerVersionButton")
+        version = self.root.findChild(QObject, "footerVersion")
+        arrow = self.root.findChild(QObject, "footerUpdateArrow")
+        tooltip = self.root.findChild(QObject, "footerVersionTooltip")
+        settings = self.root.findChild(QObject, "settingsPage")
+        content = settings.property("contentItem")
+
+        for state in (UpdateState("current", "v1.3.0"), UpdateState("available", "v1.4.0")):
+            model.set_update_state(state)
+            QTest.qWait(20)
+            self.assertTrue(link.isVisible())
+            if state.status == "available":
+                self.assertTrue(arrow.isVisible())
+                gap = arrow.mapToItem(link, 0, 0).x() - version.mapToItem(link, version.width(), 0).x()
+                self.assertAlmostEqual(gap, 3, delta=1)
+                self.assertIn("v1.4.0", tooltip.property("text"))
+            else:
+                self.assertFalse(arrow.isVisible())
+                self.assertEqual(tooltip.property("text"), "Acerca de PokeTokenBar")
+            for item in (version, arrow) if arrow.isVisible() else (version,):
+                self.root.setProperty("currentPage", 0)
+                QTest.qWait(20)
+                point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+                QTest.mouseMove(self.window.quick, point)
+                self.assertTrue(link.property("hovered"))
+                self.assertTrue(tooltip.property("requestedVisible"))
+                QTest.mouseClick(self.window.quick, Qt.LeftButton, Qt.NoModifier, point)
+                QTest.qWait(40)
+                self.assertEqual(self.root.property("currentPage"), 4)
+                self.assertAlmostEqual(content.property("contentY"),
+                                       max(0, content.property("contentHeight") - content.property("height")), delta=2)
+
+    def test_download_progress_only_notifies_update_bindings(self):
+        model = self.window.view_model
+        general = QSignalSpy(model.dataChanged)
+        updates = QSignalSpy(model.updateChanged)
+        for value in (0, 19, 53, 100):
+            model.set_update_state(UpdateState("downloading", progress=value))
+        QTest.qWait(20)
+        self.assertEqual(general.count(), 0)
+        self.assertEqual(updates.count(), 4)
+        self.assertEqual(model.updateProgress, 100)
 
     def test_tab_and_backtab_keep_every_page_control_named_and_on_screen(self):
         for width in (520, 820):

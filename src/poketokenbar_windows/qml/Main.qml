@@ -177,8 +177,9 @@ Rectangle {
             RowLayout {
                 Layout.alignment: Qt.AlignRight
                 spacing: 8
-                AppButton { text: appModel.strings.cancel; onClicked: actionPopup.close() }
+                AppButton { objectName: "actionCancelButton"; text: appModel.strings.cancel; onClicked: actionPopup.close() }
                 AppButton {
+                    objectName: "actionConfirmButton"
                     text: actionPopup.confirmText
                     highlighted: true
                     onClicked: {
@@ -280,6 +281,16 @@ Rectangle {
         })
         confirmText: appModel.strings.confirm_use
         onConfirmed: appModel.useItem(itemKind)
+    }
+
+    ActionPopup {
+        id: updateInstallPopup
+        objectName: "updateInstallPopup"
+        headingText: appModel.strings.update_install
+        questionText: root.format(appModel.strings.update_confirm, {version: appModel.latestVersion})
+        detailText: appModel.strings.update_confirm_wait
+        confirmText: appModel.strings.update_install
+        onConfirmed: appModel.installUpdate()
     }
 
     Popup {
@@ -2878,6 +2889,14 @@ Rectangle {
                                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                                     }
                                     Text {
+                                        visible: appModel.updateFixture
+                                        Layout.fillWidth: true
+                                        text: appModel.strings.update_fixture
+                                        color: root.warningColor
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Text {
                                         objectName: "aboutUpdateStatus"
                                         Layout.fillWidth: true
                                         text: {
@@ -2888,12 +2907,38 @@ Rectangle {
                                             case "no_release": return appModel.strings.update_no_release
                                             case "offline": return appModel.strings.update_offline
                                             case "invalid": return appModel.strings.update_invalid
+                                            case "downloading": return root.format(appModel.strings.update_downloading, {percent: appModel.updateProgress})
+                                            case "verifying": return appModel.strings.update_verifying
+                                            case "installing": return appModel.strings.update_installing
+                                            case "install_error": return appModel.strings.update_install_error
                                             default: return appModel.strings.update_idle
                                             }
                                         }
                                         color: appModel.updateStatus === "available" ? root.warningColor : root.mutedColor
                                         font.pixelSize: 12
                                         wrapMode: Text.WordWrap
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        visible: appModel.updateStatus === "available" && !appModel.canInstallUpdate
+                                        text: appModel.strings.update_manual_only
+                                        color: root.mutedColor
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        visible: appModel.updateStatus === "install_error" && appModel.updateDetail !== ""
+                                        text: appModel.updateDetail
+                                        color: root.mutedColor
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                    }
+                                    ModernProgress {
+                                        objectName: "updateDownloadProgress"
+                                        Layout.fillWidth: true
+                                        visible: ["downloading", "verifying", "installing"].includes(appModel.updateStatus)
+                                        value: appModel.updateProgress
                                     }
                                 }
                                 ColumnLayout {
@@ -2903,15 +2948,23 @@ Rectangle {
                                         objectName: "checkUpdatesButton"
                                         Layout.alignment: Qt.AlignRight
                                         text: appModel.strings.update_check
-                                        enabled: appModel.updateStatus !== "checking"
+                                        enabled: !["checking", "downloading", "verifying", "installing"].includes(appModel.updateStatus)
                                         onClicked: appModel.checkUpdates()
+                                    }
+                                    AppButton {
+                                        objectName: "installUpdateButton"
+                                        Layout.alignment: Qt.AlignRight
+                                        text: appModel.strings.update_install
+                                        visible: appModel.updateStatus === "available" && appModel.canInstallUpdate
+                                        highlighted: true
+                                        onClicked: updateInstallPopup.open()
                                     }
                                     AppButton {
                                         objectName: "viewReleaseButton"
                                         Layout.alignment: Qt.AlignRight
                                         text: appModel.strings.update_view_release
-                                        visible: appModel.updateStatus === "available"
-                                        highlighted: true
+                                        visible: appModel.updateStatus === "available" && appModel.latestReleaseUrl !== ""
+                                        highlighted: !appModel.canInstallUpdate
                                         onClicked: appModel.openRelease()
                                     }
                                 }
@@ -2953,36 +3006,77 @@ Rectangle {
                     Accessible.name: text
                 }
                 Button {
-                    id: footerUpdateLink
-                    objectName: "footerUpdateLink"
-                    visible: appModel.updateStatus === "available"
-                    text: root.format(appModel.strings.update_footer, {version: appModel.latestVersion})
+                    id: footerVersionButton
+                    objectName: "footerVersionButton"
+                    readonly property bool updateAvailable: appModel.updateStatus === "available"
+                    readonly property string helpText: updateAvailable
+                        ? root.format(appModel.strings.update_available, {version: appModel.latestVersion})
+                        : appModel.strings.about_title
+                    text: appModel.versionShort
+                    implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
                     implicitHeight: 24
-                    leftPadding: 5
-                    rightPadding: 5
+                    leftPadding: 4
+                    rightPadding: 4
+                    topPadding: 0
+                    bottomPadding: 0
+                    hoverEnabled: true
                     activeFocusOnTab: true
-                    Accessible.name: root.format(appModel.strings.update_available, {version: appModel.latestVersion})
+                    Accessible.name: helpText
+                    Accessible.description: text
                     Accessible.role: Accessible.Button
-                    onClicked: appModel.openRelease()
+                    onClicked: {
+                        root.currentPage = 4
+                        Qt.callLater(function() {
+                            settingsPage.contentItem.contentY = Math.max(0, settingsPage.contentItem.contentHeight - settingsPage.contentItem.height)
+                        })
+                    }
                     FocusFrame { }
-                    contentItem: Text {
-                        text: footerUpdateLink.text
-                        color: root.accentColor
-                        font.pixelSize: 10
-                        font.weight: Font.Medium
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                    AppToolTip {
+                        objectName: "footerVersionTooltip"
+                        requestedVisible: footerVersionButton.hovered || footerVersionButton.visualFocus
+                        text: footerVersionButton.helpText
+                    }
+                    contentItem: Row {
+                        spacing: 3
+                        Text {
+                            objectName: "footerVersion"
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: footerVersionButton.text
+                            color: root.mutedColor
+                            font.pixelSize: 10
+                            Accessible.ignored: true
+                        }
+                        Canvas {
+                            objectName: "footerUpdateArrow"
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 10
+                            height: 10
+                            visible: footerVersionButton.updateAvailable
+                            Accessible.ignored: true
+                            property color strokeColor: root.warningColor
+                            onStrokeColorChanged: requestPaint()
+                            onVisibleChanged: if (visible) requestPaint()
+                            onPaint: {
+                                const ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                ctx.strokeStyle = strokeColor
+                                ctx.lineWidth = 1.5
+                                ctx.lineCap = "round"
+                                ctx.lineJoin = "round"
+                                ctx.beginPath()
+                                ctx.moveTo(2, 4.5)
+                                ctx.lineTo(5, 1.5)
+                                ctx.lineTo(8, 4.5)
+                                ctx.moveTo(5, 1.5)
+                                ctx.lineTo(5, 8.5)
+                                ctx.stroke()
+                            }
+                        }
                     }
                     background: Rectangle {
                         radius: 4
-                        color: footerUpdateLink.hovered ? root.accentSurface : "transparent"
+                        color: footerVersionButton.hovered ? root.accentSurface : "transparent"
                     }
-                }
-                Text {
-                    objectName: "footerVersion"
-                    text: appModel.versionShort
-                    color: root.mutedColor
-                    font.pixelSize: 10
                 }
             }
         }

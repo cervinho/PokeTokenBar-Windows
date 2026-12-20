@@ -60,6 +60,22 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(result.status, "available")
         self.assertEqual(result.url, "https://github.com/cervinho/PokeTokenBar-Windows/releases/tag/v1.2.1")
 
+    def test_available_version_has_verified_release_asset_metadata(self):
+        identity = BuildIdentity("1.3.0", "a" * 40, True)
+        tag = "v1.4.0"
+        name = f"PokeTokenBar-Windows-{tag}.zip"
+        asset = {
+            "name": name, "state": "uploaded", "size": 500,
+            "digest": "sha256:" + "b" * 64,
+            "browser_download_url": f"https://github.com/cervinho/PokeTokenBar-Windows/releases/download/{tag}/{name}",
+        }
+        result = interpret_latest_release(200, response(tag, assets=[asset]), None, identity)
+        self.assertEqual(result.status, "available")
+        self.assertEqual(result.asset.sha256, "b" * 64)
+        result = interpret_latest_release(200, response(tag, assets=[dict(asset, digest=None)]), None, identity)
+        self.assertEqual(result.status, "available")
+        self.assertIsNone(result.asset)
+
     def test_missing_network_and_invalid_response_are_not_current(self):
         identity = BuildIdentity("1.0.0", "a" * 40, True)
         cases = [
