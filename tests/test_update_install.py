@@ -149,6 +149,7 @@ class TransactionTests(unittest.TestCase):
             self.assertTrue((self.work / "previous" / EXE_NAME).is_file())
             self.check_permanent_backup()
             (self.work / install.READY).write_text(journal["token"], encoding="utf-8")
+            (self.work / install.ACTIVE).write_text(journal["token"], encoding="utf-8")
             child = Mock()
             child.poll.return_value = None
             return child
@@ -159,6 +160,19 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual((self.install / EXE_NAME).read_bytes(), b"1.4.0")
         self.assertFalse((self.work / "previous").exists())
         self.assertEqual((self.state / "state.json").read_bytes(), self.original)
+        self.check_permanent_backup()
+
+    def test_ui_ready_but_startup_services_fail_still_rolls_back(self):
+        def partial_start(_folder, journal, *, handshake=False):
+            child = Mock()
+            if handshake:
+                (self.work / install.READY).write_text(journal["token"], encoding="utf-8")
+                child.poll.side_effect = [None, 3]
+            return child
+
+        self.launch.side_effect = partial_start
+        self.assertEqual(install.run_updater(self.work, True), 1)
+        self.check_original()
         self.check_permanent_backup()
 
     def test_failed_startup_restores_previous_binary_and_profile_bytes(self):

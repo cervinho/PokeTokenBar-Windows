@@ -33,7 +33,9 @@ For later releases, bump the one source version before merging and repeat the ex
   tagged build manifest, and extracts it before shutdown. A missing digest or
   unsupported installation leaves the manual Release link available.
 - The independent updater retains the whole previous program directory until the
-  candidate reports that its QML window rendered and its event loop is responsive.
+  candidate reports that its QML window rendered, its startup services initialized,
+  and its event loop remains responsive. Gameplay and usage refreshes stay paused
+  until the updater commits that startup.
   It creates a permanent, byte-verified backup of the save, local data and settings
   before replacing files. The ordinary save and cache directories and Windows
   startup command keep their existing paths.

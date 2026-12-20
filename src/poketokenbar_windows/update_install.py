@@ -31,6 +31,7 @@ from .windows import RUN_KEY, cache_dir, hidden_subprocess_kwargs, is_isolated_p
 
 JOURNAL = "transaction.json"
 READY = "ready"
+ACTIVE = "active"
 ABORT = "abort"
 DONE_PHASES = {"committed", "rolled_back"}
 STARTUP_TIMEOUT = 90
@@ -117,7 +118,7 @@ def fixture_release() -> tuple[str, ReleaseAsset] | None:
     return config["tag"], ReleaseAsset("fixture", config["sha256"], config["size"])
 
 
-def prepare_update(install: Path, tag: str, asset: ReleaseAsset, progress) -> Path:
+def prepare_update(install: Path, tag: str, asset: ReleaseAsset, progress, *, language: str = "en") -> Path:
     """Download and verify while the original application is still running."""
     install = install.resolve()
     manifest = validate_install(install)
@@ -140,7 +141,7 @@ def prepare_update(install: Path, tag: str, asset: ReleaseAsset, progress) -> Pa
             path = work / name
             if path.exists():
                 shutil.rmtree(path)
-        for name in (JOURNAL, READY, ABORT, "release.zip", UPDATER_NAME, "error.txt"):
+        for name in (JOURNAL, READY, ACTIVE, ABORT, "release.zip", UPDATER_NAME, "error.txt", "startup-error.txt"):
             (work / name).unlink(missing_ok=True)
         if shutil.disk_usage(work).free < asset.size:
             raise ValueError("Insufficient space to download the update")
@@ -164,6 +165,7 @@ def prepare_update(install: Path, tag: str, asset: ReleaseAsset, progress) -> Pa
             "install": str(install), "state": str(state_dir().resolve()),
             "cache": str(cache_dir().resolve()), "isolated": is_isolated_profile(),
             "source": manifest["version"], "target": tag.removeprefix("v"),
+            "language": language if language in {"en", "es", "gl"} else "en",
             "token": uuid4().hex, "sha256": asset.sha256, "size": asset.size,
             "fault": fixture.get("fault", "") if fixture is not None and asset.url == "fixture" else "",
         }
@@ -239,6 +241,7 @@ def _recovery_registration(work: Path, journal: dict, enabled: bool) -> None:
             if len(command) > 260:
                 raise ValueError("Installation path is too long for Windows update recovery")
             winreg.SetValueEx(key, name, 0, winreg.REG_SZ, command)
+            winreg.FlushKey(key)
         else:
             try:
                 winreg.DeleteValue(key, name)
@@ -371,7 +374,7 @@ def _rollback(work: Path, journal: dict) -> None:
     previous = work / "previous"
     atomic_write(work / ABORT, journal["token"])
     with _wait_for_save_lock(Path(journal["state"])):
-        if journal["phase"] in {"installed", "restoring"} or previous.exists():
+        if journal["phase"] in {"installed", "starting", "restoring"} or previous.exists():
             write_journal(work, journal, "restoring")
             _restore_backup(journal)
         if previous.exists():
@@ -427,8 +430,13 @@ def execute_update(work: Path, journal: dict) -> None:
     try:
         for _ in range(STARTUP_TIMEOUT * 4):
             if child.poll() is not None:
-                raise RuntimeError("The new application exited before confirming startup")
-            if (work / READY).is_file() and (work / READY).read_text(encoding="utf-8") == journal["token"]:
+                details = work / "startup-error.txt"
+                error = details.read_text(encoding="utf-8") if details.is_file() else ""
+                raise RuntimeError(f"The new application exited before confirming startup. {error}".strip())
+            if journal["phase"] == "installed":
+                if (work / READY).is_file() and (work / READY).read_text(encoding="utf-8") == journal["token"]:
+                    write_journal(work, journal, "starting")
+            elif (work / ACTIVE).is_file() and (work / ACTIVE).read_text(encoding="utf-8") == journal["token"]:
                 _fault(journal, "interrupt-before-confirm")
                 write_journal(work, journal, "committed")
                 return
@@ -449,6 +457,22 @@ def _notify(message: str, *, isolated: bool = False) -> None:
         ctypes.windll.user32.MessageBoxW(None, message, "PokeTokenBar Update", 0x30)
 
 
+def _recovery_message(journal: dict, error: Exception, work: Path, *, restored: bool) -> str:
+    messages = {
+        "en": ("The previous version was restored.",
+               "Update recovery needs attention. Your backup and previous files are retained.",
+               "Details", "Run the updater with --recover from"),
+        "es": ("Se ha restaurado la versión anterior.",
+               "La recuperación necesita atención. Se conservan la copia y los archivos anteriores.",
+               "Detalles", "Ejecuta el actualizador con --recover desde"),
+        "gl": ("Restaurouse a versión anterior.",
+               "A recuperación precisa atención. Consérvanse a copia e os ficheiros anteriores.",
+               "Detalles", "Executa o actualizador con --recover desde"),
+    }
+    success, failure, details, recovery = messages.get(journal.get("language"), messages["en"])
+    return f"{success if restored else failure}\n\n{error}\n\n{details if restored else recovery}: {work}"
+
+
 def _cleanup(work: Path, journal: dict) -> None:
     # The registration may remain if cleanup is interrupted, so committed recovery
     # is also idempotent and can finish deleting only these known temporary files.
@@ -464,6 +488,7 @@ def _cleanup(work: Path, journal: dict) -> None:
 
 def run_updater(work: Path, apply: bool, parent_pid: int = 0) -> int:
     """Run outside the application. An interrupted attempt always rolls back."""
+    journal = {}
     try:
         with exclusive_state_instance(work / "update"):
             journal = read_journal(work)
@@ -486,8 +511,7 @@ def run_updater(work: Path, apply: bool, parent_pid: int = 0) -> int:
                 _rollback(work, journal)
                 _reopen_previous(work, journal)
                 _cleanup(work, journal)
-                _notify(f"The previous version was restored.\n\n{exc}\n\nDetails: {work}",
-                        isolated=journal["isolated"])
+                _notify(_recovery_message(journal, exc, work, restored=True), isolated=journal["isolated"])
                 return 1
             _cleanup(work, journal)
             return 0
@@ -495,7 +519,7 @@ def run_updater(work: Path, apply: bool, parent_pid: int = 0) -> int:
         return 0
     except Exception as exc:
         atomic_write(work / "error.txt", str(exc))
-        _notify(f"Update recovery needs attention. Your backup and previous files are retained.\n\n{exc}\n\nRun the updater with --recover from: {work}")
+        _notify(_recovery_message(journal, exc, work, restored=False), isolated=journal.get("isolated", False))
         return 2
 
 

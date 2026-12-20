@@ -2041,7 +2041,7 @@ class TrayController(QObject):
         self.bridge.updateProgress.connect(self._update_progress)
         self.bridge.updatePrepared.connect(self._update_prepared)
         self.bridge.updateFailed.connect(self._update_failed)
-        self.update_closing = False
+        self.update_closing = awaiting_update_confirmation
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="poketokenbar-refresh")
         self.refresh_running = False
         self.refresh_pending = False
@@ -2167,11 +2167,13 @@ class TrayController(QObject):
         if not awaiting_update_confirmation:
             self.start_services()
 
-    def start_services(self) -> None:
-        self.tray.show()
+    def start_services(self, *, paused: bool = False) -> None:
+        if not paused:
+            self.tray.show()
         self._reschedule()
         self.stale_timer.start(60_000)
-        QTimer.singleShot(0, self.refresh)
+        if not paused:
+            QTimer.singleShot(0, self.refresh)
         QTimer.singleShot(0, self.update_checker.start_automatic)
 
     def _wire_shop_buttons(self) -> None:
@@ -2499,7 +2501,7 @@ class TrayController(QObject):
             try:
                 work = prepare_update(
                     Path(sys.executable).resolve().parent, state.version, state.asset,
-                    self.bridge.updateProgress.emit,
+                    self.bridge.updateProgress.emit, language=language,
                 )
                 self.bridge.updatePrepared.emit(work)
             except Exception as exc:
