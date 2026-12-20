@@ -40,11 +40,15 @@ def release_asset(payload: dict, tag: str) -> ReleaseAsset | None:
     assets = payload.get("assets")
     if not isinstance(assets, list):
         return None
-    matches = [asset for asset in assets if isinstance(asset, dict) and asset.get("name") == ASSET_NAME]
+    names = {ASSET_NAME, f"PokeTokenBar-Windows-{tag}.zip"}
+    matches = [
+        asset for asset in assets
+        if isinstance(asset, dict) and isinstance(asset.get("name"), str) and asset["name"] in names
+    ]
     if len(matches) != 1:
         return None
     asset = matches[0]
-    expected_url = f"{RELEASE_ROOT}{tag}/{ASSET_NAME}"
+    expected_url = f"{RELEASE_ROOT}{tag}/{asset['name']}"
     digest = asset.get("digest")
     size = asset.get("size")
     if (asset.get("state") != "uploaded" or asset.get("browser_download_url") != expected_url

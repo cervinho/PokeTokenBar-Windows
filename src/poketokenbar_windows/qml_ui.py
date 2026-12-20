@@ -204,6 +204,7 @@ class QmlViewModel(QObject):
             "canInstallUpdate": False,
             "updateProgress": 0,
             "updateDetail": "",
+            "updateFixture": False,
             "feedbackText": "",
             "toastText": "",
             "toastShiny": False,
@@ -329,6 +330,7 @@ class QmlViewModel(QObject):
     canInstallUpdate = Property(bool, lambda self: self._values["canInstallUpdate"], notify=dataChanged)
     updateProgress = Property(int, lambda self: self._values["updateProgress"], notify=dataChanged)
     updateDetail = Property(str, lambda self: self._values["updateDetail"], notify=dataChanged)
+    updateFixture = Property(bool, lambda self: self._values["updateFixture"], notify=dataChanged)
     feedbackText = Property(
         str, lambda self: self._values["feedbackText"], notify=dataChanged
     )
@@ -1287,9 +1289,12 @@ class QmlViewModel(QObject):
         self._values["updateStatus"] = state.status
         self._values["latestVersion"] = state.version
         self._values["latestReleaseUrl"] = state.url
-        self._values["canInstallUpdate"] = state.asset is not None and install_supported()
+        self._values["canInstallUpdate"] = (
+            state.status == "available" and state.asset is not None and install_supported()
+        )
         self._values["updateProgress"] = state.progress
         self._values["updateDetail"] = state.detail
+        self._values["updateFixture"] = state.fixture
         self.dataChanged.emit()
 
     @Slot()

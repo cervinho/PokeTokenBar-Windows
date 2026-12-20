@@ -27,6 +27,7 @@ class UpdateState:
     detail: str = ""
     asset: ReleaseAsset | None = None
     progress: int = 0
+    fixture: bool = False
 
 
 def version_tuple(value: str) -> tuple[int, int, int] | None:
@@ -134,9 +135,9 @@ class UpdateChecker(QObject):
                 tag, asset = fixture
                 self.in_flight = False
                 if version_tuple(tag) >= version_tuple(self.identity.version) and not self.identity.release:
-                    self._set_state(UpdateState("available", tag, asset=asset))
+                    self._set_state(UpdateState("available", tag, asset=asset, fixture=True))
                 else:
-                    self._set_state(UpdateState("current", tag))
+                    self._set_state(UpdateState("current", tag, fixture=True))
                 return True
             self.transport.get(self._on_result)
         except Exception as exc:

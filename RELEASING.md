@@ -16,4 +16,60 @@ The package version lives in `src/poketokenbar_windows/__init__.py`. Packaging, 
 5. ZIP the verified `PokeTokenBar-Windows` directory without rebuilding or changing its contents. Note its SHA-256 and include the checksum with the release notes.
 6. Publish a **normal** GitHub Release for the existing tag, attach that exact ZIP and concise change/compatibility notes. GitHub's latest-Release API excludes prereleases and drafts; the app's update checker uses that endpoint.
 
-For later releases, bump the one source version before merging and repeat the exact-tag build and verification. The updater only advises and links to a Release; it never installs or replaces an executable. Review `UPSTREAM.md` for upstream progress independently.
+For later releases, bump the one source version before merging and repeat the exact-tag build and verification. Review `UPSTREAM.md` for upstream progress independently.
+
+## In-app Windows updates (v1.3.0 and later)
+
+- Build from the exact release tag using `scripts/build-exe.ps1`. The bundle includes
+  `PokeTokenBar-Windows.exe`, `PokeTokenBar-Updater.exe`, `_internal`, the build
+  manifest and the parallel-test launcher.
+- ZIP the **contents** of the verified bundle (without an enclosing directory),
+  named `PokeTokenBar-Windows-vX.Y.Z.zip`. Publish it to the normal Windows Release
+  in `cervinho/PokeTokenBar-Windows`. Verify that the Release API reports the
+  uploaded asset's exact size and `sha256:` digest, and compare the digest with
+  the local archive. Publish the separate checksum file as usual.
+- The application checks that the asset belongs to that normal Release via HTTPS,
+  verifies its size and SHA-256 from GitHub, validates its Windows ZIP layout and
+  tagged build manifest, and extracts it before shutdown. A missing digest or
+  unsupported installation leaves the manual Release link available.
+- The independent updater retains the whole previous program directory until the
+  candidate reports that its QML window rendered and its event loop is responsive.
+  It creates a permanent, byte-verified backup of the save, local data and settings
+  before replacing files. The ordinary save and cache directories and Windows
+  startup command keep their existing paths.
+- A recovery process watches the updater, and an independent Windows login
+  recovery entry remains pending during a normal-profile installation. The
+  transaction journal and helper beside the installation allow interrupted swaps
+  to be rolled back, including when the normal executable is temporarily absent.
+  Recovery details are in the adjacent `.<installation-name>.ptb-update` directory.
+  Permanent save snapshots are under the profile's `update-backups` directory.
+- The first installation of v1.3.0 from v1.2.1 requires the existing manual ZIP
+  procedure because the earlier application only contains release discovery.
+  Automatic updates require a writable self-contained bundle with the helper.
+
+### Isolated owner testing before publishing
+
+Build the development branch, then run `scripts/Probar-actualizacions.cmd`.
+The launcher creates a separate installation and profile in
+`dist/auto-update-qa/manual` and offers successful updates, incorrect digest/size,
+installation failure, startup failure, and three interruptions during the swap
+or startup confirmation. It can also invoke recovery explicitly. Close the prior
+test instance from its tray menu before selecting another scenario.
+
+The fixture starts with a fictional game, inventory, and collection. Its provider
+metrics and usage archive are obtained through the normal application refresh.
+The local ZIP mimics a tagged build of the same version, so a successful update
+changes the development label to the local release-like label. It is never a
+published Release. Only the dedicated isolated install/profile/cache layout
+accepts local assets and injected faults. Directly launching that test EXE also
+binds it to the designated test save and cache. Ordinary parallel profiles can
+check Releases but must use the dedicated test installation for automatic updates,
+since a parallel profile can share the real program directory.
+
+In Settings → About, confirm Download and install. For invalid downloads, the
+current installation stays open with an error. For failed or interrupted installs,
+check that the previous version reopens, then inspect the copies in
+`profile/update-backups` and the transaction's `transaction.json` and `error.txt`.
+A successful update must reopen at the same path with its collection, inventory,
+preferences and usage history intact. The launcher's recovery option can be
+used even when the ordinary test executable is temporarily absent.

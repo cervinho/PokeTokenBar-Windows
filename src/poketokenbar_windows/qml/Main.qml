@@ -2878,6 +2878,14 @@ Rectangle {
                                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                                     }
                                     Text {
+                                        visible: appModel.updateFixture
+                                        Layout.fillWidth: true
+                                        text: appModel.strings.update_fixture
+                                        color: root.warningColor
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Text {
                                         objectName: "aboutUpdateStatus"
                                         Layout.fillWidth: true
                                         text: {

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -48,6 +50,10 @@ class PackageTests(unittest.TestCase):
             "digest": "sha256:" + "a" * 64,
         }
         self.assertEqual(release_asset({"assets": [accepted]}, "v1.4.0").sha256, "a" * 64)
+        versioned = dict(accepted, name="PokeTokenBar-Windows-v1.4.0.zip",
+                         browser_download_url=f"{RELEASE_ROOT}v1.4.0/PokeTokenBar-Windows-v1.4.0.zip")
+        self.assertEqual(release_asset({"assets": [versioned]}, "v1.4.0").url, versioned["browser_download_url"])
+        self.assertIsNone(release_asset({"assets": [accepted, versioned]}, "v1.4.0"))
         for changes in (
             {"digest": None}, {"size": 0}, {"size": True}, {"state": "new"},
             {"browser_download_url": "https://example.com/asset.zip"},
@@ -209,6 +215,25 @@ class TransactionTests(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual((first / "state.json").read_bytes(), self.original)
         self.assertEqual((second / "state.json").read_bytes(), self.original)
+
+    def test_isolated_profile_cannot_replace_a_shared_installation(self):
+        with patch.object(sys, "frozen", True, create=True), patch.object(
+            sys, "executable", str(self.install / EXE_NAME)
+        ), patch.dict(os.environ, {
+            "PTB_STATE_DIR": str(self.state), "PTB_CACHE_DIR": str(self.root / "cache"),
+        }):
+            self.assertFalse(install.install_supported())
+            with self.assertRaisesRegex(ValueError, "dedicated"):
+                install.prepare_update(self.install, "v1.4.0", ReleaseAsset("", "", 1), Mock())
+
+    def test_direct_launch_of_qa_exe_binds_to_the_fixture_profile(self):
+        (self.root / "update-test-fixture.json").write_text(
+            '{"kind": "local-update-test"}', encoding="utf-8"
+        )
+        with patch.dict(os.environ, {"PTB_STATE_DIR": "other", "PTB_CACHE_DIR": "other"}):
+            install.bind_fixture_profile(self.install)
+            self.assertEqual(Path(os.environ["PTB_STATE_DIR"]), self.state)
+            self.assertEqual(Path(os.environ["PTB_CACHE_DIR"]), self.root / "cache")
 
 
 if __name__ == "__main__":

@@ -46,25 +46,50 @@ def read_journal(work: Path) -> dict:
 
 
 def write_journal(work: Path, journal: dict, phase: str) -> None:
-    journal["phase"] = phase
-    atomic_write(work / JOURNAL, json.dumps(journal, indent=2))
+    data = dict(journal, phase=phase)
+    for attempt in range(20):
+        try:
+            atomic_write(work / JOURNAL, json.dumps(data, indent=2))
+            journal["phase"] = phase
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.1)
 
 
 def _is_inside(path: Path, root: Path) -> bool:
     return path.resolve().is_relative_to(root.resolve())
 
 
+def _fixture_marker(install: Path) -> dict | None:
+    marker = install.parent / "update-test-fixture.json"
+    if install.name != "PokeTokenBar-Windows" or not marker.is_file():
+        return None
+    config = json.loads(marker.read_text(encoding="utf-8"))
+    return config if isinstance(config, dict) and config.get("kind") == "local-update-test" else None
+
+
+def bind_fixture_profile(install: Path) -> None:
+    """Even a direct double-click of the QA EXE must use the dedicated save and cache."""
+    root = install.parent
+    sentinel = root / ".ptb-isolated-profile"
+    if install.name == "PokeTokenBar-Windows" and (sentinel.is_file() or _fixture_marker(install) is not None):
+        for key, name in (("PTB_STATE_DIR", "profile"), ("PTB_CACHE_DIR", "cache")):
+            path = root / name
+            if path.resolve() != path or path.is_symlink():
+                raise ValueError("The isolated test profile must not link to another directory")
+            os.environ[key] = str(path)
+
+
 def _fixture_config(install: Path) -> dict | None:
     """Local assets and fault injection are restricted to the dedicated QA layout."""
-    if not is_isolated_profile() or not os.environ.get("PTB_CACHE_DIR"):
-        return None
     root = install.parent
-    marker = root / "update-test-fixture.json"
-    if (install.name != "PokeTokenBar-Windows" or not marker.is_file()
+    if (not is_isolated_profile() or not os.environ.get("PTB_CACHE_DIR")
             or state_dir().resolve() != (root / "profile").resolve()
             or cache_dir().resolve() != (root / "cache").resolve()):
         return None
-    return json.loads(marker.read_text(encoding="utf-8"))
+    return _fixture_marker(install)
 
 
 def install_supported() -> bool:
@@ -73,6 +98,8 @@ def install_supported() -> bool:
     try:
         install = Path(sys.executable).resolve().parent
         validate_install(install)
+        if is_isolated_profile() and _fixture_config(install) is None:
+            return False  # an ordinary parallel profile may share the real installation
         return not any(
             _is_inside(path, parent)
             for path in (state_dir(), cache_dir()) for parent in (install, transaction_dir(install))
@@ -94,6 +121,8 @@ def prepare_update(install: Path, tag: str, asset: ReleaseAsset, progress) -> Pa
     """Download and verify while the original application is still running."""
     install = install.resolve()
     manifest = validate_install(install)
+    if is_isolated_profile() and (_fixture_config(install) is None or asset.url != "fixture"):
+        raise ValueError("Isolated updates require the dedicated local update test installation")
     work = transaction_dir(install)
     if any(_is_inside(path, root) for path in (state_dir(), cache_dir()) for root in (install, work)):
         raise ValueError("The save and cache must be outside the installation and updater directories")
@@ -353,6 +382,14 @@ def _rollback(work: Path, journal: dict) -> None:
         write_journal(work, journal, "rolled_back")
 
 
+def _reopen_previous(work: Path, journal: dict) -> None:
+    if journal.get("reopened"):
+        return
+    _launch_application(Path(journal["install"]), journal)
+    journal["reopened"] = True
+    write_journal(work, journal, "rolled_back")
+
+
 def _fault(journal: dict, point: str) -> None:
     if journal["isolated"] and journal.get("fault") == point:
         if point.startswith("interrupt"):
@@ -434,6 +471,8 @@ def run_updater(work: Path, apply: bool, parent_pid: int = 0) -> int:
             if transaction_dir(install) != work or install.resolve() != install:
                 raise ValueError("Update journal does not match the installation")
             if journal["phase"] in DONE_PHASES:
+                if journal["phase"] == "rolled_back":
+                    _reopen_previous(work, journal)
                 _cleanup(work, journal)
                 return 0
             _wait_for_process(parent_pid)
@@ -445,7 +484,7 @@ def run_updater(work: Path, apply: bool, parent_pid: int = 0) -> int:
             except Exception as exc:
                 atomic_write(work / "error.txt", str(exc))
                 _rollback(work, journal)
-                _launch_application(Path(journal["install"]), journal)
+                _reopen_previous(work, journal)
                 _cleanup(work, journal)
                 _notify(f"The previous version was restored.\n\n{exc}\n\nDetails: {work}",
                         isolated=journal["isolated"])

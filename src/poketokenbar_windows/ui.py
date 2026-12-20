@@ -2482,6 +2482,9 @@ class TrayController(QObject):
         state = self.update_checker.state
         if state.status != "available" or state.asset is None or not install_supported():
             return
+        if self.store.load_error is not None:
+            self._update_failed(self.store.load_error)
+            return
         language = self.state.language
         if QMessageBox.question(
             self.window, translated_text(language, "update_install"),

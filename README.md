@@ -85,6 +85,23 @@ PyInstaller keeps its analysis files and generated spec in temporary staging whi
 
 After merging a PR, update local master and run the build script there. It replaces the main build only after a successful build, then removes managed builds for branches already merged into master. GitHub Actions also builds an artifact for every push, but that artifact does not update the local dist directory.
 
+## Application updates
+
+Starting with v1.3.0, Settings → About offers **Download and install** for compatible
+Windows Releases. Confirm the update to download and verify the ZIP, make a
+permanent local backup, and restart at the same installation path. If installation
+or startup fails, the independent updater restores the previous version.
+
+New update backups live in `%APPDATA%\PokeTokenBar-Windows\update-backups`, with
+the original version, target version and UTC date in each directory name. They
+include the save, local history and settings and are exempt from automatic
+backup retention. Releases without a verifiable package retain their manual link.
+
+The local update test launcher, `scripts\Probar-actualizacions.cmd`, prepares
+a dedicated fictional game and separate installation for success, download
+failure, startup failure and interruption scenarios. See [RELEASING.md](RELEASING.md)
+for the release asset requirements and test procedure.
+
 ## Save backups
 
 The active game is `%APPDATA%\PokeTokenBar-Windows\state.json`. Its backups live in the same folder. In Settings, **Exportar Backup** opens that folder and suggests a filename; **Importar Backup** opens the folder to select a JSON file. The same controls read **Export Backup** / **Import Backup** in English. An export includes game progress and inventory. Display preferences are stored separately in Windows settings.
@@ -166,7 +183,7 @@ The active main window uses QML. The retained legacy Widgets `MainWindow` is not
 - Antigravity's protobuf-in-SQLite reader is not ported yet.
 - Kiro's Windows database location is probed across likely AppData layouts because its local layout has changed between releases; `KIRO_CLI_HOME` is the authoritative override.
 - Codex fork/replay dedup is simplified versus upstream's deep parent-rollout reconciliation. Normal `token_count` snapshots are deduplicated, but pathological fork histories may differ slightly.
-- Provider incident banners and in-app self-updater are not included yet.
+- Provider incident banners are not included yet.
 - The interface supports English, Spanish and Galician; other upstream interface languages are not yet available.
 - Virtual-desktop behavior is intentionally scoped to the current Windows virtual desktop; all of its monitors are supported, including negative coordinates and mixed-DPI layouts.
 

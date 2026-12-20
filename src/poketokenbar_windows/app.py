@@ -9,7 +9,7 @@ from pathlib import Path
 from .instance import InstanceAlreadyRunning, exclusive_state_instance
 from .backups import atomic_write
 from .update_install import (
-    ABORT, READY, STARTUP_TIMEOUT, read_journal, recover_on_launch,
+    ABORT, READY, STARTUP_TIMEOUT, bind_fixture_profile, read_journal, recover_on_launch,
     transaction_dir,
 )
 from .windows import APP_NAME, is_isolated_profile, refresh_autostart_registration, state_dir
@@ -48,6 +48,7 @@ def main() -> int:
     journal = None
     if work is not None:
         try:
+            bind_fixture_profile(Path(sys.executable).resolve().parent)
             if handshake:
                 token = sys.argv[sys.argv.index("--update-handshake") + 1]
                 journal = read_journal(work)
