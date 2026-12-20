@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from poketokenbar_windows import update_install as install
+from poketokenbar_windows.instance import exclusive_state_instance
 from poketokenbar_windows.update_package import (
     ASSET_NAME, EXE_NAME, RELEASE_ROOT, UPDATER_NAME, ReleaseAsset,
     extract_release, release_asset, verify_archive,
@@ -207,6 +208,26 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual(install.run_updater(self.work, False), 1)
         self.check_original()
         self.check_permanent_backup()
+
+    def test_interruption_before_swap_does_not_depend_on_the_helper_to_reopen(self):
+        self.assertFalse((self.work / UPDATER_NAME).exists())
+        self.assertFalse(install.recover_on_launch(self.install))
+        self.assertEqual(install.read_journal(self.work)["phase"], "rolled_back")
+        self.spawn.assert_not_called()
+        self.check_original()
+
+    def test_interruption_after_previous_directory_moved_requires_recovery(self):
+        install.permanent_backup(self.journal)
+        install.write_journal(self.work, self.journal, "backed_up")
+        self.install.rename(self.work / "previous")
+        self.assertTrue(install.recover_on_launch(self.install))
+        self.spawn.assert_called_once()
+
+    def test_completed_rollback_can_reopen_while_helper_finishes_cleanup(self):
+        install.write_journal(self.work, self.journal, "rolled_back")
+        with exclusive_state_instance(self.work / "update"):
+            self.assertFalse(install.recover_on_launch(self.install))
+        self.spawn.assert_not_called()
 
     def test_integrity_failure_does_not_replace_installation(self):
         (self.work / "release.zip").write_bytes(b"corrupted")

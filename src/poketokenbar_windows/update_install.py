@@ -165,6 +165,7 @@ def prepare_update(install: Path, tag: str, asset: ReleaseAsset, progress, *, la
             "install": str(install), "state": str(state_dir().resolve()),
             "cache": str(cache_dir().resolve()), "isolated": is_isolated_profile(),
             "source": manifest["version"], "target": tag.removeprefix("v"),
+            "source_commit": manifest.get("commit"), "source_release": manifest.get("release"),
             "language": language if language in {"en", "es", "gl"} else "en",
             "token": uuid4().hex, "sha256": asset.sha256, "size": asset.size,
             "fault": fixture.get("fault", "") if fixture is not None and asset.url == "fixture" else "",
@@ -201,6 +202,31 @@ def recover_on_launch(install: Path) -> bool:
         return False
     if read_journal(work)["phase"] in DONE_PHASES:
         return False
+    try:
+        with exclusive_state_instance(work / "update"):
+            journal = read_journal(work)
+            if journal["phase"] in DONE_PHASES:
+                return False
+            # A stopped download/helper before the first rename cannot require a
+            # functioning helper to open the untouched old application again.
+            if journal["phase"] in {"prepared", "backed_up"} and not (work / "previous").exists():
+                manifest = json.loads((install / "build-info.json").read_text(encoding="utf-8-sig"))
+                if (
+                    manifest.get("version") == journal["source"]
+                    and manifest.get("commit") == journal.get("source_commit", manifest.get("commit"))
+                    and manifest.get("release") == journal.get("source_release", manifest.get("release"))
+                ):
+                    was_backed_up = journal["phase"] == "backed_up"
+                    journal["reopened"] = True
+                    write_journal(work, journal, "rolled_back")
+                    if was_backed_up:
+                        try:
+                            _recovery_registration(work, journal, False)
+                        except OSError:
+                            pass  # the old application can start even if registry cleanup must be retried
+                    return False
+    except InstanceAlreadyRunning:
+        return True  # the independent updater is already handling the transaction
     _spawn([str(work / UPDATER_NAME), "--recover", str(os.getpid())], work)
     return True
 
