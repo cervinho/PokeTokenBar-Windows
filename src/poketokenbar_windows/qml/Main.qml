@@ -3006,16 +3006,23 @@ Rectangle {
                     Accessible.name: text
                 }
                 Button {
-                    id: footerUpdateLink
-                    objectName: "footerUpdateLink"
-                    visible: appModel.updateStatus === "available"
-                    text: ""
-                    implicitWidth: 18
+                    id: footerVersionButton
+                    objectName: "footerVersionButton"
+                    readonly property bool updateAvailable: appModel.updateStatus === "available"
+                    readonly property string helpText: updateAvailable
+                        ? root.format(appModel.strings.update_available, {version: appModel.latestVersion})
+                        : appModel.strings.about_title
+                    text: appModel.versionShort
+                    implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
                     implicitHeight: 24
-                    padding: 0
+                    leftPadding: 4
+                    rightPadding: 4
+                    topPadding: 0
+                    bottomPadding: 0
                     hoverEnabled: true
                     activeFocusOnTab: true
-                    Accessible.name: root.format(appModel.strings.update_available, {version: appModel.latestVersion})
+                    Accessible.name: helpText
+                    Accessible.description: text
                     Accessible.role: Accessible.Button
                     onClicked: {
                         root.currentPage = 4
@@ -3025,30 +3032,51 @@ Rectangle {
                     }
                     FocusFrame { }
                     AppToolTip {
-                        objectName: "footerUpdateTooltip"
-                        requestedVisible: footerUpdateLink.hovered || footerUpdateLink.visualFocus
-                        text: root.format(appModel.strings.update_available, {version: appModel.latestVersion})
+                        objectName: "footerVersionTooltip"
+                        requestedVisible: footerVersionButton.hovered || footerVersionButton.visualFocus
+                        text: footerVersionButton.helpText
                     }
-                    contentItem: Item {
-                        Rectangle {
-                            objectName: "footerUpdateDot"
-                            anchors.centerIn: parent
-                            width: 7
-                            height: 7
-                            radius: width / 2
-                            color: root.warningColor
+                    contentItem: Row {
+                        spacing: 3
+                        Text {
+                            objectName: "footerVersion"
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: footerVersionButton.text
+                            color: root.mutedColor
+                            font.pixelSize: 10
+                            Accessible.ignored: true
+                        }
+                        Canvas {
+                            objectName: "footerUpdateArrow"
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 10
+                            height: 10
+                            visible: footerVersionButton.updateAvailable
+                            Accessible.ignored: true
+                            property color strokeColor: root.warningColor
+                            onStrokeColorChanged: requestPaint()
+                            onVisibleChanged: if (visible) requestPaint()
+                            onPaint: {
+                                const ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                ctx.strokeStyle = strokeColor
+                                ctx.lineWidth = 1.5
+                                ctx.lineCap = "round"
+                                ctx.lineJoin = "round"
+                                ctx.beginPath()
+                                ctx.moveTo(2, 4.5)
+                                ctx.lineTo(5, 1.5)
+                                ctx.lineTo(8, 4.5)
+                                ctx.moveTo(5, 1.5)
+                                ctx.lineTo(5, 8.5)
+                                ctx.stroke()
+                            }
                         }
                     }
                     background: Rectangle {
                         radius: 4
-                        color: footerUpdateLink.hovered ? root.accentSurface : "transparent"
+                        color: footerVersionButton.hovered ? root.accentSurface : "transparent"
                     }
-                }
-                Text {
-                    objectName: "footerVersion"
-                    text: appModel.versionShort
-                    color: root.mutedColor
-                    font.pixelSize: 10
                 }
             }
         }
