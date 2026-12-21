@@ -12,6 +12,8 @@ jobs:
       # widget tests depend on an interactive desktop being available.
       QT_QPA_PLATFORM: offscreen
     strategy:
+      # Collect independent results for both Python versions, even if one fails.
+      fail-fast: false
       matrix:
         python-version: ["3.10", "3.12"]
     steps:
