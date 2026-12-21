@@ -18,6 +18,7 @@ EXE_NAME = "PokeTokenBar-Windows.exe"
 UPDATER_NAME = "PokeTokenBar-Updater.exe"
 ASSET_NAME = "PokeTokenBar-Windows.zip"
 RELEASE_ROOT = "https://github.com/cervinho/PokeTokenBar-Windows/releases/download/"
+# Keep the optional launcher on the allowlist for existing v1.3.0 installations and ZIPs.
 PACKAGE_FILES = {EXE_NAME, UPDATER_NAME, "build-info.json", "Probar-en-paralelo.cmd"}
 MAX_ARCHIVE_BYTES = 2 * 1024**3
 MAX_EXPANDED_BYTES = 4 * 1024**3

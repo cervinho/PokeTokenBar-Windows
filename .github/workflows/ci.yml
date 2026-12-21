@@ -38,7 +38,14 @@ jobs:
       - shell: pwsh
         run: .\scripts\build-exe.ps1
       - shell: pwsh
-        run: Compress-Archive -Path dist/PokeTokenBar-Windows/* -DestinationPath dist/PokeTokenBar-Windows.zip
+        run: |
+          $bundle = "dist/PokeTokenBar-Windows"
+          $manifest = Get-Content (Join-Path $bundle "build-info.json") -Raw | ConvertFrom-Json
+          $hasParallelLauncher = Test-Path -LiteralPath (Join-Path $bundle "Probar-en-paralelo.cmd")
+          if ($manifest.release -isnot [bool] -or $hasParallelLauncher -eq $manifest.release) {
+              throw "The parallel-test launcher must be included only in development builds."
+          }
+          Compress-Archive -Path dist/PokeTokenBar-Windows/* -DestinationPath dist/PokeTokenBar-Windows.zip
       - uses: actions/upload-artifact@v4
         with:
           name: PokeTokenBar-Windows

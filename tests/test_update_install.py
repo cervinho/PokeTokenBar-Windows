@@ -83,6 +83,15 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "identity"):
                 extract_release(path, root / "wrong-version", "v1.5.0")
 
+    def test_existing_release_archive_with_parallel_launcher_is_accepted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "release.zip"
+            archive(path, "1.3.0", {"Probar-en-paralelo.cmd": "@echo off"})
+            validate_release_archive(path, "v1.3.0")
+            extract_release(path, root / "staged", "v1.3.0")
+            self.assertEqual((root / "staged" / "Probar-en-paralelo.cmd").read_bytes(), b"@echo off")
+
     def test_rejects_traversal_absolute_paths_aliases_and_unexpected_files(self):
         for member in (
             "../escape", "/absolute", "C:/escape", "_internal/../escape",
@@ -116,6 +125,7 @@ class TransactionTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.install = self.root / "PokeTokenBar-Windows"
         bundle(self.install, "1.3.0")
+        (self.install / "Probar-en-paralelo.cmd").write_bytes(b"@echo off")
         self.work = install.transaction_dir(self.install)
         self.work.mkdir()
         self.state = self.root / "profile"
@@ -140,6 +150,7 @@ class TransactionTests(unittest.TestCase):
 
     def check_original(self):
         self.assertEqual((self.install / EXE_NAME).read_bytes(), b"1.3.0")
+        self.assertEqual((self.install / "Probar-en-paralelo.cmd").read_bytes(), b"@echo off")
         self.assertEqual((self.state / "state.json").read_bytes(), self.original)
         self.assertEqual((self.state / "settings.ini").read_bytes(), b"settings")
         self.assertEqual((self.state / "usage-history.sqlite3").read_bytes(), b"history")
@@ -173,6 +184,7 @@ class TransactionTests(unittest.TestCase):
         ])
         self.assertEqual(install.read_journal(self.work)["phase"], "committed")
         self.assertEqual((self.install / EXE_NAME).read_bytes(), b"1.4.0")
+        self.assertFalse((self.install / "Probar-en-paralelo.cmd").exists())
         self.assertFalse((self.work / "previous").exists())
         self.assertEqual((self.state / "state.json").read_bytes(), self.original)
         self.check_permanent_backup()
