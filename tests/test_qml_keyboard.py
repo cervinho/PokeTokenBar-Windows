@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 from datetime import datetime, timedelta, timezone
@@ -122,12 +123,49 @@ class QmlKeyboardTests(unittest.TestCase):
         self.settle_pokedex_layout()
 
     def settle_pokedex_layout(self):
-        # Entering the grid schedules a layout pass that can re-anchor the first
-        # visible Pokémon. Let the offscreen view paint before checking pagination.
-        self.app.processEvents()
-        QTest.qWait(120)
-        self.window.grab()
-        self.app.processEvents()
+        # Entering or resizing the page can recreate the delegates after the
+        # first layout pass. Matching the old model's card count is insufficient.
+        model = self.window.view_model
+        page = self.root.findChild(QObject, "collectionPage")
+        grid = self.root.findChild(QObject, "dexGrid")
+        pagination = self.root.findChild(QObject, "dexPagination")
+        previous = self.root.findChild(QObject, "dexPreviousPage")
+        following = self.root.findChild(QObject, "dexNextPage")
+        spacing = grid.parentItem().property("spacing")
+        deadline = time.monotonic() + 5
+        last_ready_state = None
+        while time.monotonic() < deadline:
+            self.app.processEvents()
+            self.window.quick.grabFramebuffer()
+            self.app.processEvents()
+
+            available_width = page.property("availableWidth")
+            available_height = page.property("availableHeight")
+            viewport = (
+                grid.property("columns"),
+                max(210, int(available_height - grid.y() - pagination.height() - spacing - 4)),
+            )
+            model_viewport = (model._dex_columns, model._dex_grid_height)
+            expected_cards = [model.strings["dex_open"].replace("{name}", row["name"])
+                              for row in model.dexEntries]
+            rendered_cards = [self.name(item) for item in self.controls(grid)
+                              if item.parentItem().objectName() == "dexCard"]
+            state = (available_width, available_height, grid.width(), grid.y(), grid.height(),
+                     pagination.height(), viewport, model_viewport, model.dexPage, model.dexPageCount,
+                     rendered_cards, previous.isEnabled(), following.isEnabled())
+            ready = (
+                grid.width() > 0 and pagination.height() > 0
+                and abs(grid.width() + 2 * grid.x() - available_width) <= 1
+                and viewport == model_viewport
+                and rendered_cards == expected_cards
+                and previous.isEnabled() == (model.dexPage > 1)
+                and following.isEnabled() == (model.dexPage < model.dexPageCount)
+            )
+            if ready and state == last_ready_state:
+                return
+            last_ready_state = state if ready else None
+            QTest.qWait(16)
+        self.fail(f"Pokédex layout did not settle: {state}; expected cards: {expected_cards}")
 
     def test_footer_stays_fixed_and_about_contains_full_build_identity(self):
         self.window.resize(520, 640)
@@ -319,50 +357,37 @@ class QmlKeyboardTests(unittest.TestCase):
     def test_tab_and_backtab_keep_every_page_control_named_and_on_screen(self):
         for width in (520, 820):
             for theme in ("light", "dark"):
-                self.window.resize(width, 580)
+                self.window.resize(width, 640)
                 self.window.view_model.setPreference("theme", theme)
                 for page in range(5):
                     with self.subTest(width=width, theme=theme, page=page):
                         self.root.setProperty("currentPage", page)
-                        self.root.forceActiveFocus()
-                        QTest.qWait(300 if page == 1 else 10)
-                        self.window.grab()
-                        self.app.processEvents()
                         if page == 1:
-                            for _ in range(12):
-                                rendered_cards = sum(
-                                    self.name(item).startswith("View Pokemon ")
-                                    for item in self.controls()
-                                )
-                                if rendered_cards == len(self.window.view_model.dexEntries):
-                                    break
-                                QTest.qWait(20)
-                                self.window.grab()
-                                self.app.processEvents()
+                            self.settle_pokedex_layout()
+                        else:
+                            QTest.qWait(10)
+                            self.window.grab()
+                            self.app.processEvents()
+                        self.root.forceActiveFocus()
                         expected_names = [self.name(item) for item in self.controls()]
-                        visited_names = []
-                        visited_ids = set()
-                        for _ in range(len(expected_names)):
-                            self.key(Qt.Key_Tab)
-                            item = self.window.quick.quickWindow().activeFocusItem()
-                            self.assertIsNotNone(item)
-                            self.assertNotIn(id(item), visited_ids, "Tab cycled before reaching every control")
-                            visited_ids.add(id(item))
-                            name = self.name(item)
-                            visited_names.append(name)
-                            self.assertTrue(name, item.metaObject().className())
-                            point = item.mapToItem(self.root, 0, 0)
-                            self.assertGreaterEqual(point.x(), -1)
-                            self.assertGreaterEqual(point.y(), -1)
-                            self.assertLessEqual(point.x() + item.width(), self.root.width() + 1)
-                            self.assertLessEqual(point.y() + item.height(), self.root.height() + 1)
-                        self.assertCountEqual(visited_names, expected_names)
-                        for _ in range(len(expected_names)):
-                            self.key(Qt.Key_Tab, Qt.ShiftModifier)
-                            item = self.window.quick.quickWindow().activeFocusItem()
-                            point = item.mapToItem(self.root, 0, 0)
-                            self.assertGreaterEqual(point.y(), -1)
-                            self.assertLessEqual(point.y() + item.height(), self.root.height() + 1)
+                        for modifiers in (Qt.NoModifier, Qt.ShiftModifier):
+                            visited_names = []
+                            visited_items = set()
+                            for _ in range(len(expected_names)):
+                                self.key(Qt.Key_Tab, modifiers)
+                                item = self.window.quick.quickWindow().activeFocusItem()
+                                self.assertIsNotNone(item)
+                                self.assertNotIn(item, visited_items, "Focus cycled before reaching every control")
+                                visited_items.add(item)
+                                name = self.name(item)
+                                visited_names.append(name)
+                                self.assertTrue(name, item.metaObject().className())
+                                point = item.mapToItem(self.root, 0, 0)
+                                self.assertGreaterEqual(point.x(), -1)
+                                self.assertGreaterEqual(point.y(), -1)
+                                self.assertLessEqual(point.x() + item.width(), self.root.width() + 1)
+                                self.assertLessEqual(point.y() + item.height(), self.root.height() + 1)
+                            self.assertCountEqual(visited_names, expected_names)
 
     def test_restored_settings_respond_to_keyboard_and_persist(self):
         self.root.setProperty("currentPage", 4)
@@ -636,7 +661,7 @@ class QmlKeyboardTests(unittest.TestCase):
             self.assertTrue(self.description(control), label)
         self.assertIsNotNone(self.root.findChild(QObject, "collectionToolbar"))
         self.root.setProperty("currentPage", 1)
-        QTest.qWait(20)
+        self.settle_pokedex_layout()
         page_position = self.root.findChild(QObject, "dexPagePosition")
         pagination = self.root.findChild(QObject, "dexPagination")
         grid = self.root.findChild(QObject, "dexGrid")
@@ -764,7 +789,7 @@ class QmlKeyboardTests(unittest.TestCase):
 
     def test_shiny_icon_switches_only_owned_variants_without_growing_cards(self):
         self.root.setProperty("currentPage", 1)
-        QTest.qWait(20)
+        self.settle_pokedex_layout()
         shiny = self.window.view_model.dexEntries[0]
         self.assertTrue(shiny["hasShiny"])
         self.assertFalse(shiny["hasNormal"])
@@ -777,7 +802,7 @@ class QmlKeyboardTests(unittest.TestCase):
             1, 1, [1, 2, 3], "common", False, "Hardy", "2026-09-02"
         ))
         self.window.view_model.set_state(self.state)
-        QTest.qWait(40)
+        self.settle_pokedex_layout()
         card_heights = [item.height() for item in self.controls_tree(self.root)
                         if item.objectName() == "dexCard" and item.isVisible()]
         self.assertTrue(card_heights)
@@ -791,7 +816,7 @@ class QmlKeyboardTests(unittest.TestCase):
 
     def test_shiny_filter_combines_with_rarity_without_changing_it(self):
         self.root.setProperty("currentPage", 1)
-        QTest.qWait(20)
+        self.settle_pokedex_layout()
         self.assertEqual(self.window.view_model.dexShinyCount, 3)
         self.activate("Show species with a caught shiny appearance")
         self.assertTrue(self.window.view_model.dexShinyOnly)
@@ -810,6 +835,7 @@ class QmlKeyboardTests(unittest.TestCase):
                 catch.rarity = "rare"
         self.window.view_model.set_state(self.state)
         self.root.setProperty("currentPage", 1)
+        self.settle_pokedex_layout()
         self.activate("Filter by Common")
         self.activate("Show species with a caught shiny appearance")
         self.assertEqual(len(self.window.view_model.dexBrowseEntries), 3)
@@ -829,8 +855,7 @@ class QmlKeyboardTests(unittest.TestCase):
         self.window.view_model.set_state(self.state)
         self.window.resize(420, 640)
         self.root.setProperty("currentPage", 1)
-        QTest.qWait(80)
-        self.window.grab()
+        self.settle_pokedex_layout()
         filter_row = self.root.findChild(QObject, "dexFilterRow")
         shiny_chip = self.root.findChild(QObject, "shinyFilterChip")
         shiny_position = shiny_chip.mapToItem(filter_row, 0, 0)
@@ -848,18 +873,14 @@ class QmlKeyboardTests(unittest.TestCase):
     def test_back_to_pokedex_keeps_species_after_detail_resize(self):
         self.root.setProperty("currentPage", 1)
         self.window.resize(820, 1000)
-        for _ in range(4):
-            QTest.qWait(40)
-            self.window.grab()
+        self.settle_pokedex_layout()
         self.root.openDex(18)
         self.window.resize(520, 640)
         for _ in range(4):
             QTest.qWait(40)
             self.window.grab()
         self.root.closeDex()
-        for _ in range(4):
-            QTest.qWait(40)
-            self.window.grab()
+        self.settle_pokedex_layout()
         self.assertIn(
             18, [row["speciesId"] for row in self.window.view_model.dexEntries]
         )
@@ -1162,14 +1183,8 @@ class QmlKeyboardTests(unittest.TestCase):
         page = self.root.findChild(QObject, "collectionPage")
         grid = self.root.findChild(QObject, "dexGrid")
 
-        def settle_layout():
-            for _ in range(4):
-                QTest.qWait(40)
-                self.window.grab()
-                self.app.processEvents()
-
         self.window.resize(520, 640)
-        settle_layout()
+        self.settle_pokedex_layout()
         compact_size = len(self.window.view_model.dexEntries)
         self.assertGreater(self.window.view_model.dexPageCount, 1)
         self.assertLessEqual(page.property("contentHeight"), page.property("availableHeight") + 1)
@@ -1178,7 +1193,7 @@ class QmlKeyboardTests(unittest.TestCase):
         self.key(Qt.Key_Right)
         anchored_species = self.window.view_model.dexEntries[0]["speciesId"]
         self.window.resize(820, 1000)
-        settle_layout()
+        self.settle_pokedex_layout()
         self.assertGreater(len(self.window.view_model.dexEntries), compact_size)
         self.assertIn(
             anchored_species,

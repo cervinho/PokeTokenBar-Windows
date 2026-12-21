@@ -52,7 +52,7 @@ GitHub Actions builds a Windows artifact containing `PokeTokenBar-Windows.exe`. 
 
 The Start automatically with Windows setting registers a tray-only launch: the main window stays closed until opened from the tray or desktop pet. The floating pet follows its saved visibility setting. An interactive EXE launch opens the main window. An existing startup registration is upgraded to tray-only mode only when it points to that same executable.
 
-Builds share the same save and settings by default. Current builds refuse a second instance using the same save folder; older builds do not use this guard. To compare two builds without closing the normal app, use the included `Probar-en-paralelo.cmd` launcher described under Save backups.
+Builds share the same save and settings by default. Current builds refuse a second instance using the same save folder; older builds do not use this guard. To compare two builds without closing the normal app, use the development-build `Probar-en-paralelo.cmd` launcher described under Save backups.
 
 ### From source
 
@@ -122,7 +122,7 @@ Manual and import backups do not expire. A renamed file whose name no longer mat
 
 ### Try two versions at once
 
-Two current versions cannot share one save folder while running: the second launch shows a warning. An older version does not hold this lock, so an old and a new EXE may still open together on the default folder and overwrite each other's progress. For a parallel test, leave the normal app open and double-click **`Probar-en-paralelo.cmd`** beside the test EXE. The test instance uses `%APPDATA%\PokeTokenBar-Windows-Test` for its save, backups and settings, and `%LOCALAPPDATA%\PokeTokenBar-Windows-Test\Cache` for its cache. The build script puts this launcher next to the EXE.
+Two current versions cannot share one save folder while running: the second launch shows a warning. An older version does not hold this lock, so an old and a new EXE may still open together on the default folder and overwrite each other's progress. For a parallel test, leave the normal app open and double-click **`Probar-en-paralelo.cmd`** beside the test EXE. The test instance uses `%APPDATA%\PokeTokenBar-Windows-Test` for its save, backups and settings, and `%LOCALAPPDATA%\PokeTokenBar-Windows-Test\Cache` for its cache. The build script includes this launcher in development builds. To test a separately extracted stable release, copy [`scripts/Probar-en-paralelo.cmd`](scripts/Probar-en-paralelo.cmd) beside that test EXE.
 
 The test profile persists between launches so a comparison can continue later. When testing is finished, close the test app from its tray icon; if its save and preferences are no longer needed, delete %APPDATA%\PokeTokenBar-Windows-Test and %LOCALAPPDATA%\PokeTokenBar-Windows-Test in File Explorer. The app does not delete these folders on exit, and they do not affect the normal profile.
 

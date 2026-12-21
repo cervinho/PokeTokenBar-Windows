@@ -22,7 +22,11 @@ For later releases, bump the one source version before merging and repeat the ex
 
 - Build from the exact release tag using `scripts/build-exe.ps1`. The bundle includes
   `PokeTokenBar-Windows.exe`, `PokeTokenBar-Updater.exe`, `_internal`, the build
-  manifest and the parallel-test launcher.
+  manifest. Stable release bundles must omit `Probar-en-paralelo.cmd`. The build
+  script includes that launcher in development and test builds only. Check both
+  the bundle and the ZIP before publishing; CI checks the bundle automatically.
+  Existing releases and installations containing the launcher remain compatible
+  with the in-app updater.
 - ZIP the **contents** of the verified bundle (without an enclosing directory),
   named `PokeTokenBar-Windows-vX.Y.Z.zip`. Publish it to the normal Windows Release
   in `cervinho/PokeTokenBar-Windows`. Verify that the Release API reports the

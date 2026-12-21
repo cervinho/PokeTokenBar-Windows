@@ -130,7 +130,9 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $stagedApp "PokeTokenBar-Updater.exe"))) {
         throw "PyInstaller failed to build the independent updater."
     }
-    Copy-Item -LiteralPath (Join-Path $root "scripts\Probar-en-paralelo.cmd") -Destination $stagedApp
+    if (-not $isRelease) {
+        Copy-Item -LiteralPath (Join-Path $root "scripts\Probar-en-paralelo.cmd") -Destination $stagedApp
+    }
     [ordered]@{
         branch = $branch
         commit = $commit
