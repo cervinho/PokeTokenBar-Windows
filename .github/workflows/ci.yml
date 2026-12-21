@@ -17,8 +17,8 @@ jobs:
       matrix:
         python-version: ["3.10", "3.12"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade pip setuptools wheel
@@ -31,8 +31,8 @@ jobs:
   exe:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - shell: pwsh
@@ -46,7 +46,7 @@ jobs:
               throw "The parallel-test launcher must be included only in development builds."
           }
           Compress-Archive -Path dist/PokeTokenBar-Windows/* -DestinationPath dist/PokeTokenBar-Windows.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: PokeTokenBar-Windows
           path: dist/PokeTokenBar-Windows.zip
