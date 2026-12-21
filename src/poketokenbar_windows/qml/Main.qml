@@ -768,6 +768,20 @@ Rectangle {
         }
     }
 
+    component UsageTokenAmount: Text {
+        id: amount
+        required property string exactTokens
+        color: root.textColor
+        font.pixelSize: 20
+        font.weight: Font.DemiBold
+        HoverHandler { id: amountHover; enabled: amount.exactTokens.length > 0 }
+        AppToolTip {
+            objectName: amount.objectName + "Tooltip"
+            requestedVisible: amount.exactTokens.length > 0 && amountHover.hovered
+            text: amount.exactTokens
+        }
+    }
+
     component Panel: Rectangle {
         color: root.panelColor
         radius: 11
@@ -1704,7 +1718,7 @@ Rectangle {
                                             Layout.alignment: Qt.AlignLeft
                                             Layout.preferredHeight: 24
                                             spacing: 5
-                                            Text { text: appModel.todayTokens; color: root.textColor; font.pixelSize: 20; font.weight: Font.DemiBold }
+                                            UsageTokenAmount { objectName: "todayUsageTokens"; text: appModel.todayTokens; exactTokens: appModel.todayTokensExact }
                                             Text { text: appModel.todayCost; color: root.mutedColor; font.pixelSize: 11 }
                                         }
                                     }
@@ -1734,7 +1748,7 @@ Rectangle {
                                             Layout.alignment: Qt.AlignLeft
                                             Layout.preferredHeight: 24
                                             spacing: 5
-                                            Text { text: appModel.weekTokens; color: root.textColor; font.pixelSize: 20; font.weight: Font.DemiBold }
+                                            UsageTokenAmount { objectName: "weekUsageTokens"; text: appModel.weekTokens; exactTokens: appModel.weekTokensExact }
                                             Text { text: appModel.weekCost; color: root.mutedColor; font.pixelSize: 11 }
                                         }
                                     }
@@ -1817,7 +1831,7 @@ Rectangle {
                                             Layout.alignment: Qt.AlignLeft
                                             Layout.preferredHeight: 24
                                             spacing: 5
-                                            Text { text: appModel.trendMonthTokens; color: root.textColor; font.pixelSize: 20; font.weight: Font.DemiBold }
+                                            UsageTokenAmount { objectName: "monthUsageTokens"; text: appModel.trendMonthTokens; exactTokens: appModel.trendMonthTokensExact }
                                             Text { text: appModel.trendMonthCost; color: root.mutedColor; font.pixelSize: 11 }
                                         }
                                     }

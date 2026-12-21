@@ -218,8 +218,10 @@ class QmlViewModel(QObject):
             "companionEvolutionText": translated_text(language, "hatch_hint"),
             "spriteUrl": "",
             "todayTokens": "—",
+            "todayTokensExact": "",
             "todayCost": "—",
             "weekTokens": "—",
+            "weekTokensExact": "",
             "weekCost": "—",
             "wallet": "",
             "walletExact": "",
@@ -227,6 +229,7 @@ class QmlViewModel(QObject):
             "monthTrend": [],
             "trendMonthLabel": "",
             "trendMonthTokens": "—",
+            "trendMonthTokensExact": "",
             "trendMonthCost": "—",
             "trendCaption": "",
             "trendPeak": "",
@@ -368,12 +371,14 @@ class QmlViewModel(QObject):
     todayTokens = Property(
         str, lambda self: self._values["todayTokens"], notify=dataChanged
     )
+    todayTokensExact = Property(str, lambda self: self._values["todayTokensExact"], notify=dataChanged)
     todayCost = Property(
         str, lambda self: self._values["todayCost"], notify=dataChanged
     )
     weekTokens = Property(
         str, lambda self: self._values["weekTokens"], notify=dataChanged
     )
+    weekTokensExact = Property(str, lambda self: self._values["weekTokensExact"], notify=dataChanged)
     weekCost = Property(str, lambda self: self._values["weekCost"], notify=dataChanged)
     wallet = Property(str, lambda self: self._values["wallet"], notify=dataChanged)
     walletExact = Property(str, lambda self: self._values["walletExact"], notify=dataChanged)
@@ -389,6 +394,7 @@ class QmlViewModel(QObject):
     )
     trendMonthLabel = Property(str, lambda self: self._values["trendMonthLabel"], notify=dataChanged)
     trendMonthTokens = Property(str, lambda self: self._values["trendMonthTokens"], notify=dataChanged)
+    trendMonthTokensExact = Property(str, lambda self: self._values["trendMonthTokensExact"], notify=dataChanged)
     trendMonthCost = Property(str, lambda self: self._values["trendMonthCost"], notify=dataChanged)
     trendCaption = Property(str, lambda self: self._values["trendCaption"], notify=dataChanged)
     trendPeak = Property(str, lambda self: self._values["trendPeak"], notify=dataChanged)
@@ -543,6 +549,9 @@ class QmlViewModel(QObject):
     def _exact_tokens(self, count: int) -> str:
         number = f"{count:,}"
         return number if self._language() == "en" else number.replace(",", ".")
+
+    def _usage_token_tooltip(self, count: int) -> str:
+        return f"{self._exact_tokens(count)} {self._tr('tokens')}" if abs(count) >= 1_000 else ""
 
     def _precise_tokens(self, count: int) -> str:
         return compact_tokens(count) if compact_tokens_is_exact(count) else self._exact_tokens(count)
@@ -1021,7 +1030,7 @@ class QmlViewModel(QObject):
         for day in range(first_day, days + 1):
             value = tokens[day - 1]
             date_label = locale.toString(QDate(year, month, day), "ddd d MMM")
-            caption = self._tr("trend_day", day=date_label, tokens=self._exact_tokens(value))
+            caption = self._tr("trend_day", day=date_label, tokens=compact_tokens(value))
             if day <= len(costs) and costs[day - 1] > 0:
                 caption += f" · ${costs[day - 1]:,.2f}"
             rows.append({
@@ -1041,7 +1050,9 @@ class QmlViewModel(QObject):
         month_label = locale.monthName(month, QLocale.FormatType.LongFormat)
         self._values["monthTrend"] = rows
         self._values["trendMonthLabel"] = f"{month_label.capitalize()} {year}"
-        self._values["trendMonthTokens"] = compact_tokens(sum(tokens))
+        month_total = sum(tokens)
+        self._values["trendMonthTokens"] = compact_tokens(month_total)
+        self._values["trendMonthTokensExact"] = self._usage_token_tooltip(month_total)
         self._values["trendMonthCost"] = f"${sum(costs):,.2f}"
         self._values["trendCaption"] = rows[-1]["caption"] if rows else self._tr("trend_no_data")
         self._values["trendPeak"] = self._tr("trend_peak", tokens=compact_tokens(peak))
@@ -1255,8 +1266,10 @@ class QmlViewModel(QObject):
             statusText=self._tr(status_key) + (f" · {stamp}" if stamp else ""),
             dataStatus="warning" if result.scan_errors else "ok",
             todayTokens=compact_tokens(snapshot.today_tokens),
+            todayTokensExact=self._usage_token_tooltip(snapshot.today_tokens),
             todayCost=f"${snapshot.today_cost:,.2f}",
             weekTokens=compact_tokens(snapshot.week_tokens),
+            weekTokensExact=self._usage_token_tooltip(snapshot.week_tokens),
             weekCost=f"${snapshot.week_cost:,.2f}",
             providers=providers,
             limits=limits,

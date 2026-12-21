@@ -1035,6 +1035,41 @@ class QmlKeyboardTests(unittest.TestCase):
         self.assertFalse(self.window.view_model.windowActive)
         self.assertFalse(tip.property("visible"))
 
+    def test_usage_metric_amounts_show_exact_tooltips_on_hover(self):
+        self.window.resize(660, 850)
+        self.window.activateWindow()
+        snapshot = UsageSnapshot(
+            providers={"codex": ProviderUsage(
+                "codex", today_tokens=12_345, week_tokens=23_456, month_tokens=34_567,
+                month_daily=[22_222, 12_345],
+            )}, scanned_at=datetime(2026, 9, 2, 12, tzinfo=timezone.utc),
+        )
+        self.window.render(RefreshResult(snapshot, {}, {}, self.state, [], None, "Pokemon 2"))
+        QTest.qWait(20)
+        self.window.quick.grabFramebuffer()
+        self.app.processEvents()
+        previous = None
+        for object_name, short, exact in (
+            ("todayUsageTokens", "12.3K", "12,345 tokens"),
+            ("weekUsageTokens", "23.5K", "23,456 tokens"),
+            ("monthUsageTokens", "34.6K", "34,567 tokens"),
+        ):
+            item = self.root.findChild(QObject, object_name)
+            tip = self.root.findChild(QObject, object_name + "Tooltip")
+            tip.setProperty("delay", 0)
+            self.assertEqual(item.property("text"), short)
+            self.assertEqual(tip.property("text"), exact)
+            point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+            QTest.mouseMove(self.window.quick, point)
+            QTest.qWait(20)
+            self.assertTrue(tip.property("visible"))
+            if previous is not None:
+                self.assertFalse(previous.property("visible"))
+            previous = tip
+        QTest.mouseMove(self.window.quick, QPoint(3, 3))
+        QTest.qWait(20)
+        self.assertFalse(previous.property("visible"))
+
     def test_mouse_focus_does_not_look_like_keyboard_focus(self):
         self.window.activateWindow()
         home = self.control("Home")

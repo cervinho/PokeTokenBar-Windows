@@ -339,6 +339,37 @@ class UITests(unittest.TestCase):
         self.assertEqual(model.trendMonthCost, "$0.60")
         self.assertIn("$0.30", model.trendCaption)
 
+    def test_daily_usage_captions_are_compact_and_metric_tooltips_are_exact(self):
+        state = GameState(language="gl")
+        model = QmlViewModel(state, self.settings, FakeUIAPI())
+        snapshot = UsageSnapshot(
+            providers={"codex": ProviderUsage(
+                "codex", today_tokens=45_755_994, week_tokens=45_768_537,
+                month_tokens=45_768_537, month_daily=[12_543, 0, 45_755_994],
+                month_daily_cost=[0.1, 0, 30.60],
+            )}, scanned_at=datetime(2026, 9, 3, 12, tzinfo=timezone.utc),
+        )
+        model.render(RefreshResult(snapshot, {}, {}, state, [], None, "Pokemon Egg"))
+        self.assertIn("12.5K tokens", model.monthTrend[0]["caption"])
+        self.assertIn("45.8M tokens · $30.60", model.trendCaption)
+        self.assertEqual(model.monthTrend[2]["tokens"], 45_755_994)
+        self.assertEqual(model.todayTokens, "45.8M")
+        self.assertEqual(model.todayTokensExact, "45.755.994 tokens")
+        self.assertEqual(model.weekTokensExact, "45.768.537 tokens")
+        self.assertEqual(model.trendMonthTokensExact, "45.768.537 tokens")
+
+        model.set_month_history({"2026-08": ([0] * 30 + [2_500_001], [0.0] * 31)})
+        model.moveMonth(-1)
+        self.assertEqual(model.trendMonthTokens, "2.5M")
+        self.assertEqual(model.trendMonthTokensExact, "2.500.001 tokens")
+        self.assertIn("2.5M tokens", model.trendCaption)
+        model.moveMonth(1)
+        self.assertEqual(model.trendMonthTokensExact, "45.768.537 tokens")
+
+        state.language = "en"
+        model.render(RefreshResult(snapshot, {}, {}, state, [], None, "Pokemon Egg"))
+        self.assertEqual(model.todayTokensExact, "45,755,994 tokens")
+
     def test_galician_bag_activity_is_recent_first_with_local_dates(self):
         state = GameState(language="gl")
         now = datetime.now().astimezone().replace(hour=16, minute=30)
