@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout,
@@ -31,6 +31,15 @@ def windows_file(image):
     if not image.save(str(path), "PNG"):
         raise ValueError("PNG encoding failed")
     return StorageFile.get_file_from_path_async(str(path.resolve()))
+
+
+class PreviewImage(QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
 
 
 class ShareDialog(QDialog):
@@ -79,10 +88,10 @@ class ShareDialog(QDialog):
         layout.setSpacing(18)
         self.area = QScrollArea()
         self.area.setAlignment(Qt.AlignCenter)
-        self.preview = QLabel(objectName="preview")
+        self.preview = PreviewImage(objectName="preview")
         self.preview.setCursor(Qt.PointingHandCursor)
         self.preview.setToolTip(t["zoom"])
-        self.preview.mousePressEvent = self.toggle_zoom
+        self.preview.clicked.connect(self.toggle_zoom)
         self.area.setWidget(self.preview)
         layout.addWidget(self.area, 1)
         sidebar = QWidget()
@@ -132,7 +141,7 @@ class ShareDialog(QDialog):
         self.finished.connect(self.release_manager)
         self.refresh()
 
-    def toggle_zoom(self, event):
+    def toggle_zoom(self):
         self.zoom = not self.zoom
         self.fit()
 

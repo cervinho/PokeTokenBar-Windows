@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
@@ -63,6 +63,7 @@ class ShareTests(unittest.TestCase):
             for key in ("alias", "providers", "pokemon"):
                 dialog.flags[key].setChecked(False)
             dialog.close()
+            dialog.deleteLater()
             preview = ShareDialog(None, model, "usage", 0, None)
             self.assertEqual([k for k, v in preview.flags.items() if v.isChecked()], ["cost"])
             self.assertIn(DOWNLOAD, preview.message)
@@ -76,6 +77,8 @@ class ShareTests(unittest.TestCase):
                 preview.save()
             self.assertEqual(QImage(target), expected)
             preview.close()
+            preview.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_all_formats_and_unreached_stages(self):
         row = dict(name="A", number="#001", traits="Rare", date="2026", rarity="rare",
