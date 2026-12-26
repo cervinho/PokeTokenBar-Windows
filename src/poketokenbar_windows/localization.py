@@ -965,6 +965,8 @@ _NATIVE_STRINGS = {
 }
 for _language, _label in zip(("en", "es", "gl"), ("Share", "Compartir", "Compartir")):
     _NATIVE_STRINGS[_language]["share"] = _label
+for _language, _label in zip(("en", "es", "gl"), ("Share usage", "Compartir consumo", "Compartir consumo")):
+    _NATIVE_STRINGS[_language]["share_usage"] = _label
 for _language, _entries in _NATIVE_STRINGS.items():
     _STRINGS[_language].update(_entries)
 

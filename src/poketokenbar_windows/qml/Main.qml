@@ -1018,6 +1018,51 @@ Rectangle {
         }
     }
 
+    component ShareButton: Button {
+        id: shareControl
+        required property string description
+        implicitWidth: 34
+        implicitHeight: 32
+        padding: 0
+        activeFocusOnTab: true
+        Accessible.name: description
+        Accessible.role: Accessible.Button
+        FocusFrame { }
+        AppToolTip {
+            requestedVisible: shareControl.hovered || shareControl.visualFocus
+            text: shareControl.description
+        }
+        background: Rectangle {
+            radius: 7
+            color: shareControl.down || shareControl.hovered || shareControl.visualFocus
+                   ? root.accentSurface : "transparent"
+        }
+        contentItem: Canvas {
+            property color ink: shareControl.enabled ? root.accentColor : root.mutedColor
+            onInkChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                ctx.save()
+                ctx.translate(width / 2, height / 2)
+                ctx.strokeStyle = ink
+                ctx.fillStyle = ink
+                ctx.lineWidth = 1.7
+                ctx.beginPath()
+                ctx.moveTo(5, -6)
+                ctx.lineTo(-6, 0)
+                ctx.lineTo(5, 6)
+                ctx.stroke()
+                for (const point of [[5, -6], [-6, 0], [5, 6]]) {
+                    ctx.beginPath()
+                    ctx.arc(point[0], point[1], 2.8, 0, 2 * Math.PI)
+                    ctx.fill()
+                }
+                ctx.restore()
+            }
+        }
+    }
+
     component AppButton: Button {
         id: control
         property string accessibleName: text
@@ -1627,11 +1672,11 @@ Rectangle {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Text { objectName: "companionName"; text: appModel.companionName; color: root.textColor; font.pixelSize: 24; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    AppButton {
+                                    ShareButton {
                                         objectName: "shareUsage"
                                         enabled: !appModel.loading
                                         Layout.preferredHeight: 30
-                                        text: appModel.strings.share
+                                        description: appModel.strings.share_usage
                                         onClicked: appModel.share("usage", 0)
                                     }
                                     AppButton {
@@ -2152,10 +2197,10 @@ Rectangle {
                                 }
                             }
                             Item { Layout.fillWidth: true }
-                            AppButton {
+                            ShareButton {
                                 objectName: "shareDex"
                                 visible: root.collectionMode === "dex"
-                                text: appModel.strings.share
+                                description: appModel.strings.share + " Pokédex"
                                 onClicked: appModel.share("dex", 0)
                             }
                         }
@@ -2438,13 +2483,12 @@ Rectangle {
                                         Text { text: (modelData.shiny ? "✨ " : "") + modelData.name + "  " + modelData.number; color: root.textColor; font.pixelSize: 14; font.weight: Font.Medium }
                                         Text { text: modelData.meta; color: root.mutedColor; font.pixelSize: 10 }
                                     }
-                                    AppButton {
+                                    ShareButton {
                                         id: shareCatch
                                         objectName: "shareCatch"
                                         anchors.right: parent.right
                                         height: 30
-                                        text: appModel.strings.share
-                                        accessibleName: text + " " + modelData.name
+                                        description: appModel.strings.share + " " + modelData.name
                                         onClicked: appModel.share("catch", index)
                                     }
                                     Text {
