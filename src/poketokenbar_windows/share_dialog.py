@@ -1,7 +1,12 @@
 """Preview local exports and hand a snapshot to Windows Share on request."""
 from __future__ import annotations
 
-from PySide6.QtCore import QBuffer, QIODevice, Qt, QTimer
+from functools import lru_cache
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout,
@@ -13,17 +18,19 @@ from .models import UsageSnapshot
 from .social import DOWNLOAD, recap, render, words
 
 
-def windows_bitmap(image):
-    from winrt.windows.storage.streams import DataWriter, InMemoryRandomAccessStream
+@lru_cache(maxsize=1)
+def share_folder():
+    # Keep files available to the target after the preview closes, until app exit.
+    return TemporaryDirectory(prefix="PokeTokenBar-", ignore_cleanup_errors=True)
 
-    buffer = QBuffer()
-    buffer.open(QIODevice.WriteOnly)
-    if not image.save(buffer, "PNG"):
+
+def windows_file(image):
+    from winrt.windows.storage import StorageFile
+
+    path = Path(share_folder().name) / f"PokeTokenBar-{uuid4().hex}.png"
+    if not image.save(str(path), "PNG"):
         raise ValueError("PNG encoding failed")
-    stream = InMemoryRandomAccessStream()
-    writer = DataWriter(stream)
-    writer.write_bytes(bytes(buffer.data()))
-    return stream, writer, writer.store_async()
+    return StorageFile.get_file_from_path_async(str(path.resolve()))
 
 
 class ShareDialog(QDialog):
@@ -32,6 +39,13 @@ class ShareDialog(QDialog):
         self.settings = model.settings
         self.t = t = words(model.language)
         self.dex = model.share_dex
+        # A Pokédex variant toggle must not override the chosen representative.
+        selected = next((r for r in model.collection if r["selected"] and r["speciesId"]), None)
+        if selected:
+            self.dex = [
+                dict(r, representative=True, sprite=selected["sprite"], showShiny=selected["shiny"])
+                if r["speciesId"] == selected["speciesId"] else r for r in self.dex
+            ]
         self.catches = model.catches
         self.index = index
         self.kind = kind
@@ -182,11 +196,11 @@ class ShareDialog(QDialog):
     def share(self):
         self.release_manager()
         try:
-            self.pending = windows_bitmap(self.image)
+            self.pending = windows_file(self.image)
             self.pending_message = self.message if self.caption.isChecked() else ""
             self.send.setEnabled(False)
             self.timer.start(15)
-        except (ImportError, OSError, RuntimeError, ValueError):
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError):
             self.status.setText(self.t["fallback"])
 
     def finish_share(self):
@@ -196,13 +210,11 @@ class ShareDialog(QDialog):
             from winrt.windows.storage.streams import RandomAccessStreamReference
             from winrt.windows.applicationmodel.datatransfer.interop import get_for_window, show_share_ui_for_window
 
-            stream, writer, operation = self.pending
+            operation = self.pending
             if operation.status == AsyncStatus.STARTED:
                 return
-            operation.get_results()
-            writer.detach_stream()
-            stream.seek(0)
-            bitmap = RandomAccessStreamReference.create_from_stream(stream)
+            file = operation.get_results()
+            bitmap = RandomAccessStreamReference.create_from_file(file)
             hwnd = int(self.winId())
             message = self.pending_message
             failure = self.t["fallback"]
@@ -211,6 +223,7 @@ class ShareDialog(QDialog):
                 try:
                     data = args.request.data
                     data.properties.title = "PokeTokenBar"
+                    data.set_storage_items([file])
                     data.set_bitmap(bitmap)
                     if message:
                         data.set_text(message)
@@ -221,7 +234,7 @@ class ShareDialog(QDialog):
             self.token = manager.add_data_requested(supply)
             self.manager = manager
             show_share_ui_for_window(hwnd)
-        except (ImportError, OSError, RuntimeError, ValueError):
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError):
             self.release_manager()
             self.status.setText(self.t["fallback"])
         self.timer.stop()

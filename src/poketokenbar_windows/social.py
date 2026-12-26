@@ -182,7 +182,12 @@ class Canvas:
         self.label(630, 35, 394, alias, 30, WHITE, "right")
 
     def footer(self):
-        y = self.image.height() - 224
+        # A tall poster is downscaled much further than the other formats in chat.
+        large = self.image.height() > 3000
+        y = self.image.height() - (416 if large else 224)
+        if large:
+            self.box(0, y, 1080, 416, "#081427", 0)
+            self.p.translate(0, 96)
         self.box(0, y, 1080, 224, "#081427", 0)
         self.box(54, y+76, 72, 72, WHITE, 36)
         self.p.setBrush(QColor("#ff646c"))
@@ -193,18 +198,27 @@ class Canvas:
         self.label(150, y+48, 655, "PokeTokenBar   /   Windows   v" + __version__, 32)
         self.label(150, y+106, 655, self.t["download"] + "   →", 29, self.accent)
         qr = download_qr()
+        if large:
+            qr = qr.scaledToWidth(qr.width()*2, Qt.FastTransformation)
+            self.p.translate(0, -96)
+            self.p.drawImage(1024-qr.width(), y+(416-qr.height())//2, qr)
+            return
         self.p.drawImage(1024-qr.width(), y+(224-qr.height())//2, qr)
 
     def trainer(self, rows, catches, hero, alias):
         self.header(self.t["trainer"], alias)
         self.hero(hero, 663, 120, 330)
         self.label(56, 120, 590, hero.get("name", "Pokédex"), 76)
-        self.label(56, 226, 570, hero.get("number", "") + ("   ★ Shiny" if hero.get("showShiny") else ""), 36, GOLD)
+        self.label(56, 226, 570, hero.get("number", "") + ("   ★ Shiny" if hero.get("showShiny", hero.get("shiny")) else ""), 36, GOLD)
         for i, (title, value) in enumerate([(self.t["dex"], len(rows)), ("Shiny", sum(r["hasShiny"] for r in rows)),
                                            (self.t["legend"], sum(r["rarity"] == "legendary" for r in rows))]):
             x = 56 + 194*i
             self.label(x, 311, 180, value, 54)
             self.label(x, 382, 180, title, 26, MUTED)
+        self.box(56, 458, 968, 10, "#354c6d", 5)
+        if rows:
+            self.box(56, 458, max(6, round(968*len(rows)/649)), 10, self.accent, 5)
+        self.label(745, 486, 279, f"{len(rows)} / 649", 30, MUTED, "right")
         self.label(56, 486, 680, self.t["recent"], 32, self.accent)
         if not catches:
             self.label(56, 590, 750, self.t["empty"])
@@ -321,7 +335,7 @@ def render(kind, labels, dex, catches, alias, *, index=0, period="week", options
             "rare": "#c2a6ff", "uncommon": "#89d1ff", "legendary": "#ffa773"
         }.get(row["rarity"], MINT)
     elif kind == "poster":
-        height = 854 + sum((last-first+16)//16 * 68 for _, first, last in REGIONS)
+        height = 1046 + sum((last-first+16)//16 * 68 for _, first, last in REGIONS)
     else:
         height = 1040
     canvas = Canvas(height, labels, accent)
