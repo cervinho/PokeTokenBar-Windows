@@ -1628,6 +1628,13 @@ Rectangle {
                                     Layout.fillWidth: true
                                     Text { objectName: "companionName"; text: appModel.companionName; color: root.textColor; font.pixelSize: 24; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
                                     AppButton {
+                                        objectName: "shareUsage"
+                                        enabled: !appModel.loading
+                                        Layout.preferredHeight: 30
+                                        text: appModel.strings.share
+                                        onClicked: appModel.share("usage", 0)
+                                    }
+                                    AppButton {
                                         objectName: "homeRefreshButton"
                                         Layout.preferredHeight: 30
                                         text: appModel.strings.refresh
@@ -2145,6 +2152,12 @@ Rectangle {
                                 }
                             }
                             Item { Layout.fillWidth: true }
+                            AppButton {
+                                objectName: "shareDex"
+                                visible: root.collectionMode === "dex"
+                                text: appModel.strings.share
+                                onClicked: appModel.share("dex", 0)
+                            }
                         }
                         RowLayout {
                             objectName: "dexFilterRow"
@@ -2404,6 +2417,7 @@ Rectangle {
                     Repeater {
                         model: root.collectionMode === "catches" ? appModel.catches : []
                         Panel {
+                            required property int index
                             required property var modelData
                             Layout.fillWidth: true
                             Layout.leftMargin: 14
@@ -2424,9 +2438,19 @@ Rectangle {
                                         Text { text: (modelData.shiny ? "✨ " : "") + modelData.name + "  " + modelData.number; color: root.textColor; font.pixelSize: 14; font.weight: Font.Medium }
                                         Text { text: modelData.meta; color: root.mutedColor; font.pixelSize: 10 }
                                     }
+                                    AppButton {
+                                        id: shareCatch
+                                        objectName: "shareCatch"
+                                        anchors.right: parent.right
+                                        height: 30
+                                        text: appModel.strings.share
+                                        accessibleName: text + " " + modelData.name
+                                        onClicked: appModel.share("catch", index)
+                                    }
                                     Text {
                                         objectName: "catchStatusBadge"
-                                        anchors.right: parent.right
+                                        anchors.right: shareCatch.left
+                                        anchors.rightMargin: 8
                                         anchors.top: parent.top
                                         visible: modelData.statusLabel !== ""
                                         text: modelData.statusLabel

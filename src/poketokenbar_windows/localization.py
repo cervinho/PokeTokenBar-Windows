@@ -963,6 +963,8 @@ _NATIVE_STRINGS = {
     "es": {"menu_open": "Abrir PokeTokenBar", "menu_pet": "Mostrar mascota de escritorio", "menu_quit": "Salir", "catch_owned": "Lo tienes", "catch_previous": "Forma anterior", "catch_future": "No obtenido"},
     "gl": {"menu_open": "Abrir PokeTokenBar", "menu_pet": "Amosar mascota no escritorio", "menu_quit": "Saír", "catch_owned": "Xa o tes", "catch_previous": "Forma anterior", "catch_future": "Sen obter"},
 }
+for _language, _label in zip(("en", "es", "gl"), ("Share", "Compartir", "Compartir")):
+    _NATIVE_STRINGS[_language]["share"] = _label
 for _language, _entries in _NATIVE_STRINGS.items():
     _STRINGS[_language].update(_entries)
 
