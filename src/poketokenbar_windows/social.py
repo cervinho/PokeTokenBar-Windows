@@ -7,16 +7,20 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 
 import segno
-from PySide6.QtCore import QRect, Qt, QUrl
+from PySide6.QtCore import QDate, QLocale, QRect, QRectF, Qt, QUrl
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPen
 
 from . import __version__
-from .formatting import compact_tokens
+from .formatting import compact_tokens, display_saved_date
+from .github_mark import SVG
+from .pokemon import COLLECTIBLE_IDS, LAST_SPECIES_ID
 from .usage import PROVIDER_LABELS
 
-DOWNLOAD = "https://github.com/cervinho/PokeTokenBar-Windows/releases/latest"
+REPO = "cervinho/PokeTokenBar-Windows"
+DOWNLOAD = f"https://github.com/{REPO}/releases/latest"
 REGIONS = (("Kanto", 1, 151), ("Johto", 152, 251), ("Hoenn", 252, 386),
-           ("Sinnoh", 387, 493), ("Unova", 494, 649))
+           ("Sinnoh", 387, 493), ("Unova", 494, LAST_SPECIES_ID))
 MINT = "#6ef2cc"
 WHITE = "#f4f8ff"
 MUTED = "#b2c5e0"
@@ -35,7 +39,13 @@ _WORDS = {
     "caption": ("Include download message", "Incluir mensaje de descarga", "Incluír mensaxe de descarga"),
     "download": ("Download or update", "Descargar o actualizar", "Descargar ou actualizar"),
     "trainer": ("Trainer card", "Carné de entrenador", "Carné de adestrador"),
-    "poster": ("Full poster", "Póster completo", "Póster completo"),
+    "poster": ("Collection poster", "Póster de colección", "Póster da colección"),
+    "all": ("All regions", "Todas las regiones", "Todas as rexións"),
+    "language": ("Export language", "Idioma de exportación", "Idioma da exportación"),
+    "both": ("Copy image + text", "Copiar imagen y texto", "Copiar imaxe e texto"),
+    "format": ("Format", "Formato", "Formato"),
+    "period": ("Period", "Período", "Período"),
+    "region": ("Region", "Región", "Rexión"),
     "catch": ("Catch card", "Carta de captura", "Carta de captura"),
     "alias": ("Trainer name", "Nombre de entrenador", "Nome de adestrador"),
     "providers": ("Providers", "Proveedores", "Provedores"),
@@ -61,7 +71,39 @@ _WORDS = {
 
 def words(language):
     column = {"es": 1, "gl": 2}.get(language, 0)
-    return {key: values[column] for key, values in _WORDS.items()}
+    return dict({key: values[column] for key, values in _WORDS.items()}, lang=language)
+
+
+def date_label(day, lang):
+    loc = QLocale({"en": "en_US", "es": "es_ES", "gl": "gl_ES"}[lang])
+    fmt = "dddd, MMM d" if lang == "en" else "dddd d MMM"
+    return loc.toString(QDate(day.year, day.month, day.day), fmt)
+
+
+def period_label(start, end, period, lang):
+    if period == "month":
+        month = QLocale(lang).monthName(end.month)
+        return f"{month.capitalize()} {end.year}"
+    if period == "week":
+        code = "W" if lang == "en" else "S"
+        first = display_saved_date(start.isoformat(), lang)
+        last = display_saved_date(end.isoformat(), lang)
+        return f"{code}{start.isocalendar().week}  ·  {first} – {last}"
+    return f"{date_label(end, lang)} {end.year}"
+
+
+def region_ids(region):
+    return [i for name, first, last in REGIONS if name == region
+            for i in COLLECTIBLE_IDS if first <= i <= last]
+
+
+def poster_layout(rows, region):
+    # The overview only draws owned species. Zoom into a region to see unfilled slots.
+    ids = region_ids(region) if region else sorted(r["speciesId"] for r in rows)
+    columns = next(c for c in (8, 10, 13, 16, 20, 24, 27) if len(ids) <= c*c)
+    step = 972 // columns
+    height = 514 + max(1, (len(ids)+columns-1)//columns)*step + 270
+    return ids, columns, step, height
 
 
 def previous_total(path, start, end, period):
@@ -182,12 +224,7 @@ class Canvas:
         self.label(630, 35, 394, alias, 30, WHITE, "right")
 
     def footer(self):
-        # A tall poster is downscaled much further than the other formats in chat.
-        large = self.image.height() > 3000
-        y = self.image.height() - (416 if large else 224)
-        if large:
-            self.box(0, y, 1080, 416, "#081427", 0)
-            self.p.translate(0, 96)
+        y = self.image.height() - 224
         self.box(0, y, 1080, 224, "#081427", 0)
         self.box(54, y+76, 72, 72, WHITE, 36)
         self.p.setBrush(QColor("#ff646c"))
@@ -195,14 +232,11 @@ class Canvas:
         self.box(54, y+108, 72, 8, "#081427", 0)
         self.box(75, y+97, 30, 30, "#081427", 15)
         self.box(82, y+104, 16, 16, WHITE, 8)
-        self.label(150, y+48, 655, "PokeTokenBar   /   Windows   v" + __version__, 32)
-        self.label(150, y+106, 655, self.t["download"] + "   →", 29, self.accent)
+        self.label(150, y+26, 650, "PokeTokenBar  ·  Windows  ·  v" + __version__, 33)
+        QSvgRenderer(SVG).render(self.p, QRectF(151, y+98, 30, 30))
+        self.label(195, y+88, 600, REPO, 28, MUTED, bold=False)
+        self.label(150, y+139, 650, self.t["download"] + "   →", 29, self.accent)
         qr = download_qr()
-        if large:
-            qr = qr.scaledToWidth(qr.width()*2, Qt.FastTransformation)
-            self.p.translate(0, -96)
-            self.p.drawImage(1024-qr.width(), y+(416-qr.height())//2, qr)
-            return
         self.p.drawImage(1024-qr.width(), y+(224-qr.height())//2, qr)
 
     def trainer(self, rows, catches, hero, alias):
@@ -217,8 +251,8 @@ class Canvas:
             self.label(x, 382, 180, title, 26, MUTED)
         self.box(56, 458, 968, 10, "#354c6d", 5)
         if rows:
-            self.box(56, 458, max(6, round(968*len(rows)/649)), 10, self.accent, 5)
-        self.label(745, 486, 279, f"{len(rows)} / 649", 30, MUTED, "right")
+            self.box(56, 458, max(6, round(968*len(rows)/len(COLLECTIBLE_IDS))), 10, self.accent, 5)
+        self.label(745, 486, 279, f"{len(rows)} / {len(COLLECTIBLE_IDS)}", 30, MUTED, "right")
         self.label(56, 486, 680, self.t["recent"], 32, self.accent)
         if not catches:
             self.label(56, 590, 750, self.t["empty"])
@@ -228,29 +262,42 @@ class Canvas:
             self.sprite(row, x+11, 550, 160)
             self.label(x+6, 691, 170, row["name"], 23, GOLD if row["shiny"] else WHITE, "center")
 
-    def poster(self, rows, alias):
-        self.header("Pokédex", alias)
-        self.label(56, 96, 500, f'{len(rows)} / 649', 60)
-        self.label(570, 115, 454, f'★  {sum(r["hasShiny"] for r in rows)} Shiny', 34, GOLD, "right")
+    def poster(self, rows, alias, region):
+        ids, columns, step, _ = poster_layout(rows, region)
         owned = {r["speciesId"]: r for r in rows}
-        y = 201
-        for region, first, last in REGIONS:
-            count = sum(first <= key <= last for key in owned)
-            self.label(56, y, 510, region, 33, self.accent)
-            self.label(580, y, 444, f"{count} / {last-first+1}", 30, MUTED, "right")
-            y += 65
-            for number in range(first, last+1):
-                line, col = divmod(number-first, 16)
-                x, top = 52 + col*61, y + line*68
-                row = owned.get(number)
-                self.box(x, top, 57, 64, "#36547c" if row else "#13243c", 8)
-                if row:
-                    self.sprite(row, x-2, top-9, 61)
-                    if row["hasShiny"]:
-                        self.label(x+32, top-12, 24, "★", 19, GOLD)
-                self.label(x, top+(35 if row else 13), 57, f"{number:03}", 17,
-                           WHITE if row else "#849bb9", "center")
-            y += (line+1)*68 + 12
+        self.header("Pokédex" + ("  ·  " + region if region else ""), alias)
+        present = [owned[i] for i in ids if i in owned]
+        total = len(ids) if region else len(COLLECTIBLE_IDS)
+        self.label(56, 103, 540, f"{len(present)} / {total}", 64)
+        self.label(650, 122, 374, f'★  {sum(r["hasShiny"] for r in present)} Shiny', 34, GOLD, "right")
+        for j, (name, _, _) in enumerate(REGIONS):
+            numbers = region_ids(name)
+            count = sum(i in owned for i in numbers)
+            y = 206 + j*54
+            color = self.accent if not region or name == region else MUTED
+            self.label(56, y, 175, name, 27, color)
+            self.box(242, y+19, 581, 12, "#354c6d", 6)
+            if count:
+                self.box(242, y+19, max(6, round(581*count/len(numbers))), 12, color, 6)
+            self.label(832, y, 192, f"{count} / {len(numbers)}", 26, WHITE, "right")
+        if not ids:
+            self.label(56, 540, 968, self.t["empty"], 33, MUTED, "center")
+        for i, number in enumerate(ids):
+            line, col = divmod(i, columns)
+            x, y = (1080-columns*step)//2 + col*step, 514 + line*step
+            row = owned.get(number)
+            color = "#334160" if row else "#13243c"
+            if row and row["hasShiny"]:
+                color = "#675536"
+            self.box(x, y, step-3, step-3, color, 8)
+            if row:
+                size = step if step < 70 else step-12
+                self.sprite(row, x+(step-size)//2, y-5, size)
+                if row["hasShiny"]:
+                    self.label(x+2, y-9, 22, "★", 16, GOLD)
+            if not row or step >= 70:
+                self.label(x, y+(step-36 if row else step//2-20), step-3,
+                           f"{number:03}", 16, WHITE if row else MUTED, "center")
 
     def card(self, row, alias):
         self.header(self.t["catch"], alias)
@@ -269,19 +316,17 @@ class Canvas:
             self.label(x+6, 988, width-12, stage["name"], 28, WHITE, "center")
             if i:
                 self.label(x-28, 906, 56, "→", 32, self.accent, "center")
-        self.label(56, 1080, 968, f'{self.t["caught"]}   ·   {stages[0]["name"]}   /   {row["date"]}', 30, MUTED, "center")
+        self.label(56, 1080, 968, f'{self.t["caught"]}   ·   {stages[0]["name"]}   ·   {row["date"]}', 30, MUTED, "center")
 
     def usage(self, data, period, options, alias, hero):
         title = {"today": "day", "week": "weekly", "month": "monthly"}[period]
         self.header(self.t[title], alias)
         start, end = data["start"], data["end"]
-        dates = end.strftime("%d.%m.%Y")
-        if start != end:
-            dates = start.strftime("%d.%m") + "  —  " + dates
-        self.label(56, 103, 510, dates, 30, MUTED)
+        dates = period_label(start, end, period, self.t["lang"])
+        self.label(56, 103, 560 if options["cost"] else 968, dates, 30, MUTED)
         self.label(56, 166, 940, compact_tokens(data["total"]) + " tokens", 85)
         if options["cost"]:
-            self.label(570, 103, 454, f'{self.t["cost"]}   ${data["cost"]:,.2f}', 28, GOLD, "right")
+            self.label(630, 103, 394, f'{self.t["cost"]}   ${data["cost"]:,.2f}', 28, GOLD, "right")
         if data.get("partial"):
             self.label(56, 277, 960, self.t["partial"], 28, GOLD)
         elif data["change"] is not None:
@@ -293,7 +338,7 @@ class Canvas:
             self.box(56, y, 968, 300)
             if peak:
                 high = start + timedelta(days=daily.index(peak))
-                self.label(88, y+14, 880, f'{self.t["peak"]}   {high:%d.%m}   /   {compact_tokens(peak)}', 28)
+                self.label(88, y+14, 880, f'{self.t["peak"]}   ·   {date_label(high, self.t["lang"])}   ·   {compact_tokens(peak)} tokens', 28)
             for i, count in enumerate(daily):
                 step = 894 / len(daily)
                 width = int(min(94, step*.8))
@@ -312,14 +357,20 @@ class Canvas:
                 y += 62
         if options["pokemon"]:
             rows = data["catches"]
-            featured = next((r for r in rows if r["shiny"]), rows[0] if rows else hero)
             self.box(56, y+22, 968, 208)
-            self.sprite(featured, 62, y+15, 222)
-            self.label(304, y+56, 685, f'{self.t["catches"]}   {len(rows)}     /     ★  {sum(r["shiny"] for r in rows)} Shiny', 30, GOLD)
-            self.label(304, y+111, 685, featured.get("name", "Pokédex") if rows else self.t["empty"], 42)
+            self.label(86, y+54, 335, f'{self.t["catches"]}  {len(rows)}', 35)
+            self.label(86, y+117, 335, f'★  {sum(r["shiny"] for r in rows)} Shiny', 28, GOLD)
+            if not rows:
+                self.label(440, y+90, 530, self.t["empty"], 28, MUTED, "right")
+            for i, row in enumerate(rows[:5]):
+                x = 1020 - min(5, len(rows))*119 + i*119
+                self.sprite(row, x, y+47, 118)
+                self.label(x, y+146, 115, row["name"], 19, GOLD if row["shiny"] else WHITE, "center")
 
 
-def render(kind, labels, dex, catches, alias, *, index=0, period="week", options=None, data=None):
+def render(kind, labels, dex, catches, alias, *, index=0, period="week", options=None, data=None, region=None):
+    if kind in ("poster", "trainer"):
+        dex = [r for r in dex if r["speciesId"] in COLLECTIBLE_IDS]
     hero = next((r for r in dex if r["representative"]), catches[0] if catches else {})
     accent = MINT
     if kind == "usage":
@@ -335,7 +386,7 @@ def render(kind, labels, dex, catches, alias, *, index=0, period="week", options
             "rare": "#c2a6ff", "uncommon": "#89d1ff", "legendary": "#ffa773"
         }.get(row["rarity"], MINT)
     elif kind == "poster":
-        height = 1046 + sum((last-first+16)//16 * 68 for _, first, last in REGIONS)
+        height = poster_layout(dex, region)[3]
     else:
         height = 1040
     canvas = Canvas(height, labels, accent)
@@ -345,7 +396,7 @@ def render(kind, labels, dex, catches, alias, *, index=0, period="week", options
         elif kind == "catch":
             canvas.card(row, alias)
         elif kind == "poster":
-            canvas.poster(dex, alias)
+            canvas.poster(dex, alias, region)
         else:
             canvas.trainer(dex, catches, hero, alias)
         canvas.footer()
