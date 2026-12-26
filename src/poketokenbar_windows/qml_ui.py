@@ -146,6 +146,12 @@ class _ButtonProxy(QObject):
 
 
 class QmlViewModel(QObject):
+    shareRequested = Signal(str, int)
+
+    @Slot(str, int)
+    def share(self, kind: str, index: int) -> None:
+        self.shareRequested.emit(kind, index)
+
     dataChanged = Signal()
     updateChanged = Signal()
     revealChanged = Signal()
@@ -186,6 +192,7 @@ class QmlViewModel(QObject):
         self._selected_month = ""
         self._month_history: dict[str, tuple[list[int], list[float]]] | None = None
         self._pending_previous = False
+        self.share_dex = []
         self._snapshot = None
         self._dex_filter = "all"
         self._dex_shiny_only = False
@@ -817,6 +824,7 @@ class QmlViewModel(QObject):
 
     def _refresh_dex_rows(self, *, anchor: int | None = None) -> None:
         all_rows = self._all_dex_rows()
+        self.share_dex = all_rows
         rarity_order = ("common", "uncommon", "rare", "legendary")
         counts = {
             rarity: sum(row["rarity"] == rarity for row in all_rows)
@@ -914,6 +922,7 @@ class QmlViewModel(QObject):
                             if index == owned_index
                             else self._tr("catch_previous" if owned else "catch_future")
                         ),
+                        "speciesId": species_id if owned else None,
                         "owned": owned,
                         "current": current,
                         "sprite": _file_url(
@@ -935,6 +944,11 @@ class QmlViewModel(QObject):
                         display_saved_date(catch.caught_at, self._language()),
                     ))),
                     "shiny": bool(catch.is_shiny),
+                    "caughtAt": catch.caught_at,
+                    "nature": catch.nature,
+                    "rarity": catch.rarity,
+                    "traits": f"{self._tr(catch.rarity)}  ·  {localized_nature(catch.nature, self._language())}",
+                    "date": display_saved_date(catch.caught_at, self._language()),
                     "current": is_current,
                     "released": is_released,
                     "statusLabel": self._tr("raising" if is_current else "catch_released")
@@ -1124,6 +1138,7 @@ class QmlViewModel(QObject):
                     "error": key in result.scan_errors,
                 }
             )
+        self.share_partial = bool(result.scan_errors)
         self._snapshot = snapshot
         local_now = (snapshot.scanned_at or datetime.now().astimezone()).astimezone()
         current_month = f"{local_now.year:04d}-{local_now.month:02d}"
@@ -1647,6 +1662,7 @@ class QmlMainWindow(QMainWindow):
         self._month_history_timer.setInterval(100)
         self._month_history_timer.timeout.connect(self._poll_month_history)
         self.view_model = QmlViewModel(state, settings, api)
+        self.view_model.shareRequested.connect(self._share)
         self._companion_subject = (
             (state.mon.current_id, state.mon.is_shiny) if state.mon else (None, False)
         )
@@ -1715,6 +1731,16 @@ class QmlMainWindow(QMainWindow):
     def _refresh_from_shortcut(self) -> None:
         if self.view_model.refreshEnabled:
             self.view_model.requestRefresh()
+
+    def _share(self, kind: str, index: int) -> None:
+        from .share_dialog import ShareDialog
+
+        model = self.view_model
+        if kind == "catch" and not 0 <= index < len(model.catches):
+            return
+        dialog = ShareDialog(self, model, kind, index, self._archive_path)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.open()
 
     def _sync_dex_shortcuts(self) -> None:
         root = self.quick.rootObject()

@@ -59,6 +59,10 @@ Before claiming that a new upstream release was reviewed or that Windows has par
 - Confirm `git status --short --branch` shows the branch tracking its remote and no unexplained local commits remain.
 - Before marking a change ready to merge, fetch `origin`, integrate the latest `origin/master`, resolve conflicts deliberately, run validation, and push the result.
 
+## Visual reviews
+
+For visible changes, show the owner separate before and after screenshots from the actual application at matching sizes and with comparable data. Label fixtures and show previews of new outputs. Include the images in chat or link adjacent, clearly named files in one folder so review requires no installation. For multi-feature work, finish the agreed first pass before pausing for design feedback. Show alternatives on the real UI when needed.
+
 ## Project validation
 
 When preparing a manual test profile, provide representative data covering the changed features, without requiring the user's own game save. Keep real provider values in the ordinary parallel test profile. Use clearly labelled fixtures when a live scenario cannot be reproduced (for example, multiple banked reset credits), or identify the scenarios covered by automated tests and screenshots.

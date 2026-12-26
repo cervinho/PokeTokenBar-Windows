@@ -1,0 +1,132 @@
+import os
+from datetime import date
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QApplication
+
+from poketokenbar_windows.models import UsageEntry, UsageSnapshot
+from poketokenbar_windows.share_dialog import ShareDialog, combined_copy
+from poketokenbar_windows.social import (
+    DOWNLOAD, REGIONS, date_label, period_label, poster_layout, previous_total,
+    recap, region_ids, render, words,
+)
+from poketokenbar_windows.usage import scan_all
+from poketokenbar_windows.usage_history import update_usage_archive
+
+
+class ShareTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_week_includes_prior_month_and_excludes_future(self):
+        now = datetime(2026, 4, 1, 15).astimezone()
+        entries = [UsageEntry(str(n), now + timedelta(days=n), "codex", "test",
+                              input_tokens=10, explicit_cost=.5) for n in (-2, -1, 0, 1)]
+        with patch("poketokenbar_windows.usage.SCANNERS", {"codex": lambda start: [
+            entry for entry in entries if entry.date >= start
+        ]}):
+            snapshot, errors = scan_all(now)
+        self.assertFalse(errors)
+        rows = [{"caughtAt": entry.date.isoformat()} for entry in entries]
+        weekly = recap(snapshot, "week", None, rows)
+        self.assertEqual(weekly["daily"], [10, 10, 10])
+        self.assertEqual(weekly["total"], 30)
+        self.assertEqual(weekly["cost"], 1.5)
+        self.assertEqual(len(weekly["catches"]), 3)
+        self.assertEqual(recap(snapshot, "month", None, rows)["daily"], [10])
+
+    def test_comparison_requires_matching_days(self):
+        start = datetime(2026, 4, 6).date()
+        end = start + timedelta(days=1)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "usage.db"
+            update_usage_archive(path, {("2026-03-30", "codex"): (35, .1)}, through=end)
+            self.assertIsNone(previous_total(path, start, end, "week"))
+            update_usage_archive(path, {("2026-03-31", "codex"): (7, .1)}, through=end)
+            self.assertEqual(previous_total(path, start, end, "week"), 42)
+
+    def test_preview_remembers_switches_and_exports_exact_pixels(self):
+        with TemporaryDirectory() as tmp:
+            settings = QSettings(str(Path(tmp)/"test.ini"), QSettings.IniFormat)
+            model = SimpleNamespace(settings=settings, language="gl", collection=[], share_dex=[],
+                                    catches=[], _snapshot=UsageSnapshot(), strings={"share": "Compartir"})
+            dialog = ShareDialog(None, model, "usage", 0, None)
+            self.assertFalse(dialog.flags["cost"].isChecked())
+            self.assertNotIn("alias", dialog.flags)
+            self.assertEqual(dialog.alias.text(), os.environ.get("USERNAME", "")[:32])
+            dialog.alias.setText("Hidden trainer")
+            dialog.language.setCurrentIndex(dialog.language.findData("en"))
+            self.assertEqual(model.language, "gl")
+            self.assertIn("Today", dialog.message)
+            mime = combined_copy(dialog.image, dialog.message)
+            self.assertTrue(mime.hasImage())
+            self.assertEqual(mime.text(), dialog.message)
+            dialog.alias.clear()
+            dialog.flags["cost"].setChecked(True)
+            for key in ("providers", "pokemon"):
+                dialog.flags[key].setChecked(False)
+            dialog.close()
+            dialog.deleteLater()
+            preview = ShareDialog(None, model, "usage", 0, None)
+            self.assertEqual([k for k, v in preview.flags.items() if v.isChecked()], ["cost"])
+            self.assertIn(DOWNLOAD, preview.message)
+            self.assertNotIn("Hidden trainer", preview.message)
+            expected = preview.image
+            preview.alias.setText("Changed")
+            preview.refresh()
+            self.assertNotEqual(expected, preview.image)
+            preview.alias.clear()
+            self.assertEqual(expected, preview.image)
+            target = str(Path(tmp)/"export.png")
+            with patch("poketokenbar_windows.share_dialog.QFileDialog.getSaveFileName", return_value=(target, "")):
+                preview.save()
+            self.assertEqual(QImage(target), expected)
+            preview.close()
+            preview.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_week_month_and_peak_dates(self):
+        start, end = date(2026, 12, 21), date(2026, 12, 26)
+        self.assertEqual(period_label(start, end, "month", "gl"), "Decembro 2026")
+        self.assertIn("luns 21", date_label(start, "gl"))
+        self.assertEqual(period_label(start, end, "week", "gl"), "S52  ·  21/12/2026 – 26/12/2026")
+        self.assertEqual(period_label(start, end, "week", "en"), "W52  ·  12/21/2026 – 12/26/2026")
+        self.assertIn("S1 ", period_label(date(2025, 12, 29), date(2026, 1, 2), "week", "es"))
+
+    def test_poster_regions_and_compact_overview(self):
+        numbers = [i for name, _, _ in REGIONS for i in region_ids(name)]
+        self.assertEqual(set(numbers), set(range(1, 650)) - {132})
+        self.assertEqual(len(numbers), 648)
+        self.assertEqual(len(region_ids("Kanto")), 150)
+        for size in (0, 1, 42, 144, 648):
+            rows = [dict(speciesId=i) for i in numbers[:size]]
+            ids, cols, step, height = poster_layout(rows, None)
+            self.assertEqual(len(ids), size)
+            self.assertLess(height, 1800)
+            self.assertLessEqual(514 + ((size + cols - 1) // cols) * step, height - 224)
+
+    def test_all_formats_and_unreached_stages(self):
+        row = dict(name="A", number="#001", traits="Rare", date="2026", rarity="rare",
+                   shiny=True, stages=[dict(owned=True, name="A"), dict(owned=False, name="Future")])
+        for lang in ("gl", "es", "en"):
+            t = words(lang)
+            card = render("catch", t, [], [row], "")
+            without_future = dict(row, stages=row["stages"][:1])
+            self.assertEqual(card, render("catch", t, [], [without_future], ""))
+            for kind in ("trainer", "poster"):
+                self.assertEqual(render(kind, t, [], [], "").width(), 1080)
+            for period in ("today", "week", "month"):
+                data = recap(UsageSnapshot(), period, None, [])
+                img = render("usage", t, [], [], "", period=period, data=data,
+                             options=dict(providers=True, cost=True, pokemon=True))
+                self.assertFalse(img.isNull())

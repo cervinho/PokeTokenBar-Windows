@@ -958,6 +958,32 @@ class QmlKeyboardTests(unittest.TestCase):
             ))
             self.assertEqual(self.window.view_model.companionSubtitle, expected)
 
+    def test_share_icons_have_context_and_support_keyboard_activation(self):
+        requests = QSignalSpy(self.window.view_model.shareRequested)
+        self.window.view_model.shareRequested.disconnect(self.window._share)
+        self.window.resize(520, 640)
+        for page, mode, label, kind in (
+            (0, "dex", "Share usage", "usage"),
+            (1, "dex", "Share Pokédex", "dex"),
+            (1, "catches", "Share Pokemon 28", "catch"),
+        ):
+            self.root.setProperty("currentPage", page)
+            self.root.setProperty("collectionMode", mode)
+            self.app.processEvents()
+            button = self.control(label)
+            self.assertGreaterEqual(button.width(), 30)
+            self.assertGreaterEqual(button.height(), 30)
+            if kind == "catch":
+                card = button.parentItem()
+                self.assertGreater(button.x(), card.width() / 2)
+                self.assertLessEqual(button.x() + button.width(), card.width())
+                self.assertGreater(button.y(), card.height() / 2)
+                self.assertLessEqual(button.y() + button.height(), card.height())
+            previous = requests.count()
+            self.activate(label)
+            self.assertEqual(requests.count(), previous + 1)
+            self.assertEqual(requests.at(previous), [kind, 0])
+
     def test_catch_log_renders_evolution_arrows(self):
         state = GameState(
             mon=MonState(1, [1, 2, 3], 1, 10, "common", False, "Hardy"),

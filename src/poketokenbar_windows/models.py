@@ -39,6 +39,7 @@ class ProviderUsage:
     entry_count: int = 0
     month_daily: list[int] = field(default_factory=list)
     month_daily_cost: list[float] = field(default_factory=list)
+    week_daily: list[int] = field(default_factory=list)
 
 
 @dataclass(slots=True)
