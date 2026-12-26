@@ -973,6 +973,11 @@ class QmlKeyboardTests(unittest.TestCase):
             button = self.control(label)
             self.assertGreaterEqual(button.width(), 30)
             self.assertGreaterEqual(button.height(), 30)
+            if kind == "catch":
+                card = button.parentItem()
+                self.assertLess(button.x() + button.width(), card.width() / 2)
+                self.assertGreater(button.y(), card.height() / 2)
+                self.assertLessEqual(button.y() + button.height(), card.height())
             previous = requests.count()
             self.activate(label)
             self.assertEqual(requests.count(), previous + 1)

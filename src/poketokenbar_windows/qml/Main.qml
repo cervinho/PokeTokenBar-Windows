@@ -1037,29 +1037,13 @@ Rectangle {
             color: shareControl.down || shareControl.hovered || shareControl.visualFocus
                    ? root.accentSurface : "transparent"
         }
-        contentItem: Canvas {
-            property color ink: shareControl.enabled ? root.accentColor : root.mutedColor
-            onInkChanged: requestPaint()
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.clearRect(0, 0, width, height)
-                ctx.save()
-                ctx.translate(width / 2, height / 2)
-                ctx.strokeStyle = ink
-                ctx.fillStyle = ink
-                ctx.lineWidth = 1.7
-                ctx.beginPath()
-                ctx.moveTo(5, -6)
-                ctx.lineTo(-6, 0)
-                ctx.lineTo(5, 6)
-                ctx.stroke()
-                for (const point of [[5, -6], [-6, 0], [5, 6]]) {
-                    ctx.beginPath()
-                    ctx.arc(point[0], point[1], 2.8, 0, 2 * Math.PI)
-                    ctx.fill()
-                }
-                ctx.restore()
-            }
+        contentItem: Text {
+            text: "\uE72D"
+            font.family: "Segoe MDL2 Assets"
+            font.pixelSize: 17
+            color: shareControl.enabled ? root.accentColor : root.mutedColor
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
         }
     }
 
@@ -2483,18 +2467,9 @@ Rectangle {
                                         Text { text: (modelData.shiny ? "✨ " : "") + modelData.name + "  " + modelData.number; color: root.textColor; font.pixelSize: 14; font.weight: Font.Medium }
                                         Text { text: modelData.meta; color: root.mutedColor; font.pixelSize: 10 }
                                     }
-                                    ShareButton {
-                                        id: shareCatch
-                                        objectName: "shareCatch"
-                                        anchors.right: parent.right
-                                        height: 30
-                                        description: appModel.strings.share + " " + modelData.name
-                                        onClicked: appModel.share("catch", index)
-                                    }
                                     Text {
                                         objectName: "catchStatusBadge"
-                                        anchors.right: shareCatch.left
-                                        anchors.rightMargin: 8
+                                        anchors.right: parent.right
                                         anchors.top: parent.top
                                         visible: modelData.statusLabel !== ""
                                         text: modelData.statusLabel
@@ -2531,6 +2506,14 @@ Rectangle {
                                         }
                                     }
                                 }
+                            }
+                            ShareButton {
+                                objectName: "shareCatch"
+                                anchors.left: parent.left
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 8
+                                description: appModel.strings.share + " " + modelData.name
+                                onClicked: appModel.share("catch", index)
                             }
                         }
                     }
