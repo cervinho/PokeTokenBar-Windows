@@ -2509,7 +2509,7 @@ Rectangle {
                             }
                             ShareButton {
                                 objectName: "shareCatch"
-                                anchors.left: parent.left
+                                anchors.right: parent.right
                                 anchors.bottom: parent.bottom
                                 anchors.margins: 8
                                 description: appModel.strings.share + " " + modelData.name
