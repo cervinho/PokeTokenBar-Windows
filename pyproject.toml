@@ -14,12 +14,12 @@ authors = [{ name = "PokeTokenBar Windows contributors" }]
 dependencies = [
   "PySide6>=6.7",
   "segno>=1.6",
-  "winrt-Windows.ApplicationModel.DataTransfer>=4; sys_platform == 'win32'",
-  "winrt-Windows.ApplicationModel.DataTransfer.interop>=4; sys_platform == 'win32'",
-  "winrt-Windows.Foundation>=4; sys_platform == 'win32'",
-  "winrt-Windows.Foundation.Collections>=4; sys_platform == 'win32'",
-  "winrt-Windows.Storage>=4; sys_platform == 'win32'",
-  "winrt-Windows.Storage.Streams>=4; sys_platform == 'win32'",
+  "winrt-Windows.ApplicationModel.DataTransfer>=4; sys_platform == 'win32' and python_version >= '3.11'",
+  "winrt-Windows.ApplicationModel.DataTransfer.interop>=4; sys_platform == 'win32' and python_version >= '3.11'",
+  "winrt-Windows.Foundation>=4; sys_platform == 'win32' and python_version >= '3.11'",
+  "winrt-Windows.Foundation.Collections>=4; sys_platform == 'win32' and python_version >= '3.11'",
+  "winrt-Windows.Storage>=4; sys_platform == 'win32' and python_version >= '3.11'",
+  "winrt-Windows.Storage.Streams>=4; sys_platform == 'win32' and python_version >= '3.11'",
 ]
 classifiers = [
   "Development Status :: 3 - Alpha",
