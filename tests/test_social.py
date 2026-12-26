@@ -1,4 +1,5 @@
 import os
+from datetime import date
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -13,8 +14,11 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from poketokenbar_windows.models import UsageEntry, UsageSnapshot
-from poketokenbar_windows.share_dialog import ShareDialog
-from poketokenbar_windows.social import DOWNLOAD, previous_total, recap, render, words
+from poketokenbar_windows.share_dialog import ShareDialog, combined_copy
+from poketokenbar_windows.social import (
+    DOWNLOAD, REGIONS, date_label, period_label, poster_layout, previous_total,
+    recap, region_ids, render, words,
+)
 from poketokenbar_windows.usage import scan_all
 from poketokenbar_windows.usage_history import update_usage_archive
 
@@ -58,9 +62,18 @@ class ShareTests(unittest.TestCase):
                                     catches=[], _snapshot=UsageSnapshot(), strings={"share": "Compartir"})
             dialog = ShareDialog(None, model, "usage", 0, None)
             self.assertFalse(dialog.flags["cost"].isChecked())
+            self.assertNotIn("alias", dialog.flags)
+            self.assertEqual(dialog.alias.text(), os.environ.get("USERNAME", "")[:32])
             dialog.alias.setText("Hidden trainer")
+            dialog.language.setCurrentIndex(dialog.language.findData("en"))
+            self.assertEqual(model.language, "gl")
+            self.assertIn("Today", dialog.message)
+            mime = combined_copy(dialog.image, dialog.message)
+            self.assertTrue(mime.hasImage())
+            self.assertEqual(mime.text(), dialog.message)
+            dialog.alias.clear()
             dialog.flags["cost"].setChecked(True)
-            for key in ("alias", "providers", "pokemon"):
+            for key in ("providers", "pokemon"):
                 dialog.flags[key].setChecked(False)
             dialog.close()
             dialog.deleteLater()
@@ -71,6 +84,8 @@ class ShareTests(unittest.TestCase):
             expected = preview.image
             preview.alias.setText("Changed")
             preview.refresh()
+            self.assertNotEqual(expected, preview.image)
+            preview.alias.clear()
             self.assertEqual(expected, preview.image)
             target = str(Path(tmp)/"export.png")
             with patch("poketokenbar_windows.share_dialog.QFileDialog.getSaveFileName", return_value=(target, "")):
@@ -79,6 +94,26 @@ class ShareTests(unittest.TestCase):
             preview.close()
             preview.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_week_month_and_peak_dates(self):
+        start, end = date(2026, 12, 21), date(2026, 12, 26)
+        self.assertEqual(period_label(start, end, "month", "gl"), "Decembro 2026")
+        self.assertIn("luns 21", date_label(start, "gl"))
+        self.assertEqual(period_label(start, end, "week", "gl"), "S52  ·  21/12/2026 – 26/12/2026")
+        self.assertEqual(period_label(start, end, "week", "en"), "W52  ·  12/21/2026 – 12/26/2026")
+        self.assertIn("S1 ", period_label(date(2025, 12, 29), date(2026, 1, 2), "week", "es"))
+
+    def test_poster_regions_and_compact_overview(self):
+        numbers = [i for name, _, _ in REGIONS for i in region_ids(name)]
+        self.assertEqual(set(numbers), set(range(1, 650)) - {132})
+        self.assertEqual(len(numbers), 648)
+        self.assertEqual(len(region_ids("Kanto")), 150)
+        for size in (0, 1, 42, 144, 648):
+            rows = [dict(speciesId=i) for i in numbers[:size]]
+            ids, cols, step, height = poster_layout(rows, None)
+            self.assertEqual(len(ids), size)
+            self.assertLess(height, 1800)
+            self.assertLessEqual(514 + ((size + cols - 1) // cols) * step, height - 224)
 
     def test_all_formats_and_unreached_stages(self):
         row = dict(name="A", number="#001", traits="Rare", date="2026", rarity="rare",

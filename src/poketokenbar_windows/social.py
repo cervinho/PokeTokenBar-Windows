@@ -36,7 +36,6 @@ _WORDS = {
     "copied": ("Copied", "Copiado", "Copiado"),
     "failed": ("Could not save PNG", "No se pudo guardar el PNG", "Non se puido gardar o PNG"),
     "fallback": ("Share unavailable. Copy the image or message.", "Usa Copiar imagen o Copiar mensaje.", "Usa Copiar imaxe ou Copiar mensaxe."),
-    "caption": ("Include download message", "Incluir mensaje de descarga", "Incluír mensaxe de descarga"),
     "download": ("Download or update", "Descargar o actualizar", "Descargar ou actualizar"),
     "trainer": ("Trainer card", "Carné de entrenador", "Carné de adestrador"),
     "poster": ("Collection poster", "Póster de colección", "Póster da colección"),
@@ -65,7 +64,6 @@ _WORDS = {
     "monthly": ("Monthly recap", "Resumen mensual", "Resumo mensual"),
     "empty": ("No catches yet", "Sin capturas", "Sen capturas"),
     "partial": ("Partial data", "Datos parciales", "Datos parciais"),
-    "zoom": ("Click to zoom", "Pulsa para ampliar", "Preme para ampliar"),
 }
 
 
@@ -362,7 +360,7 @@ class Canvas:
             self.label(86, y+117, 335, f'★  {sum(r["shiny"] for r in rows)} Shiny', 28, GOLD)
             if not rows:
                 self.label(440, y+90, 530, self.t["empty"], 28, MUTED, "right")
-            for i, row in enumerate(rows[:5]):
+            for i, row in enumerate(sorted(rows, key=lambda r: not r["shiny"])[:5]):
                 x = 1020 - min(5, len(rows))*119 + i*119
                 self.sprite(row, x, y+47, 118)
                 self.label(x, y+146, 115, row["name"], 19, GOLD if row["shiny"] else WHITE, "center")

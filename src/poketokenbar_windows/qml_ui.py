@@ -922,6 +922,7 @@ class QmlViewModel(QObject):
                             if index == owned_index
                             else self._tr("catch_previous" if owned else "catch_future")
                         ),
+                        "speciesId": species_id if owned else None,
                         "owned": owned,
                         "current": current,
                         "sprite": _file_url(
@@ -944,6 +945,7 @@ class QmlViewModel(QObject):
                     ))),
                     "shiny": bool(catch.is_shiny),
                     "caughtAt": catch.caught_at,
+                    "nature": catch.nature,
                     "rarity": catch.rarity,
                     "traits": f"{self._tr(catch.rarity)}  ·  {localized_nature(catch.nature, self._language())}",
                     "date": display_saved_date(catch.caught_at, self._language()),
