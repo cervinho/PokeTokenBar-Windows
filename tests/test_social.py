@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from poketokenbar_windows.models import UsageEntry, UsageSnapshot
 from poketokenbar_windows.share_dialog import ShareDialog, combined_copy, fill_share_package
@@ -112,6 +112,46 @@ class ShareTests(unittest.TestCase):
                 self.assertEqual(package.properties.description, caption)
             else:
                 package.set_text.assert_not_called()
+
+    def test_labels_and_checkboxes_blend_into_each_app_theme(self):
+        from poketokenbar_windows.ui import theme_stylesheet
+
+        original = self.app.styleSheet()
+        self.addCleanup(self.app.setStyleSheet, original)
+        with TemporaryDirectory() as tmp:
+            for theme, panel in (("dark", "#18212e"), ("light", "#ffffff")):
+                with self.subTest(theme=theme):
+                    self.app.setStyleSheet(theme_stylesheet(theme))
+                    model = SimpleNamespace(
+                        settings=QSettings(str(Path(tmp)/"theme.ini"), QSettings.IniFormat),
+                        language="gl", collection=[], share_dex=[], catches=[],
+                        darkMode=theme == "dark", _snapshot=UsageSnapshot(), strings={"share": "Compartir"},
+                    )
+                    dialog = ShareDialog(None, model, "usage", 0, None)
+                    try:
+                        dialog.resize(840, 740)
+                        dialog.show()
+                        self.app.processEvents()
+                        shot = dialog.grab()
+                        ratio = shot.devicePixelRatio()
+                        image = shot.toImage()
+                        fields = dialog.findChildren(QLabel, "field")
+                        self.assertTrue(fields)
+                        for widget in [*fields, *dialog.flags.values(), dialog.findChild(QLabel, "title")]:
+                            # Sample the visible part, allowing for text, icons and font scaling.
+                            origin = widget.mapTo(dialog, QPoint(0, 0))
+                            samples = [
+                                image.pixelColor(round((origin.x()+x)*ratio), round((origin.y()+y)*ratio))
+                                for x in range(2, min(180, widget.width()), 5)
+                                for y in range(1, widget.height(), 3)
+                            ]
+                            matching = sum(pixel.name() == panel for pixel in samples)
+                            self.assertGreater(matching, len(samples) // 2, widget.text())
+                        self.assertAlmostEqual(dialog.preview.pixmap().devicePixelRatio(), ratio)
+                    finally:
+                        dialog.close()
+                        dialog.deleteLater()
+                        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_preview_centers_zoom_on_clicked_image_point(self):
         with TemporaryDirectory() as tmp:

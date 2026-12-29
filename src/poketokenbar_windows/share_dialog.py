@@ -138,7 +138,7 @@ class ShareDialog(QDialog):
         self.setStyleSheet("""
             QDialog { background: %s; border: 1px solid %s; }
             QWidget { font: 13px 'Segoe UI'; color: %s; }
-            QScrollArea, #preview { background: transparent; border: none; }
+            QScrollArea, QLabel { background: transparent; border: none; }
             #side, #bar { background: %s; }
             #side { border-left: 1px solid %s; }
             #bar { border-bottom: 1px solid %s; }
@@ -154,7 +154,8 @@ class ShareDialog(QDialog):
             #title { font-size: 15px; font-weight: 600; }
             #close { font-size: 18px; border: none; padding: 2px; }
             #field, #status { color: %s; font-size: 12px; }
-            QCheckBox { spacing: 7px; padding: 2px 0; }
+            QCheckBox { background: transparent; spacing: 7px; padding: 2px 0; }
+            QCheckBox::indicator:unchecked { border: 1px solid #8799b4; border-radius: 3px; }
         """ % (bg, line, ink, panel, line, line, ink, panel, line, panel, ink, hover,
                hover, accent, fill, accent, muted))
         frame = QVBoxLayout(self)
@@ -301,9 +302,13 @@ class ShareDialog(QDialog):
         self.preview.setCursor(zoom_cursor(self.zoom))
         pix = QPixmap.fromImage(self.image)
         if not self.zoom:
-            pix = pix.scaled(self.area.size() - QSize(32, 32), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            # Render at physical resolution on scaled Windows displays.
+            ratio = self.preview.devicePixelRatioF()
+            bounds = (self.area.size() - QSize(32, 32)) * ratio
+            pix = pix.scaled(bounds, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            pix.setDevicePixelRatio(ratio)
         self.preview.setPixmap(pix)
-        self.preview.resize(pix.size())
+        self.preview.resize(pix.deviceIndependentSize().toSize())
 
     def localized_rows(self, lang):
         if lang == self.app_language:
