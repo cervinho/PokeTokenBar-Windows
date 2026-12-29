@@ -11,8 +11,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtGui import QHelpEvent, QImage
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from poketokenbar_windows.models import ProviderUsage, UsageEntry, UsageSnapshot
 from poketokenbar_windows.share_dialog import ShareDialog, combined_copy, fill_share_package
@@ -161,7 +161,29 @@ class ShareTests(unittest.TestCase):
                 dialog.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
-    def test_labels_and_checkboxes_blend_into_each_app_theme(self):
+    def assert_share_tooltips(self, dialog, panel):
+        for name in ("send", "both"):
+            button = dialog.findChild(QPushButton, name)
+            pos = button.rect().center()
+            self.app.sendEvent(button, QHelpEvent(QEvent.ToolTip, pos, button.mapToGlobal(pos)))
+            tip = next(w for w in self.app.topLevelWidgets()
+                       if w.isVisible() and w.windowType() == Qt.ToolTip)
+            try:
+                self.assertEqual(tip.text(), button.toolTip())
+                pixels = tip.grab().toImage()
+                background = pixels.pixelColor(4, 4)
+                self.assertEqual(background.name(), panel)
+                # Check for contrasting text away from the border.
+                self.assertTrue(any(
+                    abs(pixels.pixelColor(x, y).lightness() - background.lightness()) > 90
+                    for y in range(5, pixels.height() - 5)
+                    for x in range(5, pixels.width() - 5)
+                ), name)
+            finally:
+                tip.close()
+                QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_share_controls_and_tooltips_in_each_app_theme(self):
         from poketokenbar_windows.ui import theme_stylesheet
 
         original = self.app.styleSheet()
@@ -180,6 +202,7 @@ class ShareTests(unittest.TestCase):
                         dialog.resize(840, 740)
                         dialog.show()
                         self.app.processEvents()
+                        self.assert_share_tooltips(dialog, panel)
                         shot = dialog.grab()
                         ratio = shot.devicePixelRatio()
                         image = shot.toImage()

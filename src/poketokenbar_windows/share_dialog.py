@@ -163,6 +163,7 @@ class ShareDialog(QDialog):
             QDialog { background: %s; border: 1px solid %s; }
             QWidget { font: 13px 'Segoe UI'; color: %s; }
             QScrollArea, QLabel { background: transparent; border: none; }
+            QToolTip { color: %s; background-color: %s; border: 1px solid %s; padding: 6px; }
             #side, #bar { background: %s; }
             #side { border-left: 1px solid %s; }
             #bar { border-bottom: 1px solid %s; }
@@ -180,7 +181,7 @@ class ShareDialog(QDialog):
             #field, #status { color: %s; font-size: 12px; }
             QCheckBox { background: transparent; spacing: 7px; padding: 2px 0; }
             QCheckBox::indicator:unchecked { border: 1px solid #8799b4; border-radius: 3px; }
-        """ % (bg, line, ink, panel, line, line, ink, panel, line, panel, ink, hover,
+        """ % (bg, line, ink, ink, panel, line, panel, line, line, ink, panel, line, panel, ink, hover,
                hover, accent, fill, accent, muted))
         frame = QVBoxLayout(self)
         frame.setContentsMargins(1, 1, 1, 1)
