@@ -28,7 +28,17 @@ GOLD = "#ffda79"
 PANEL = "#1c3050"
 
 _WORDS = {
-    "share": ("Share image…", "Compartir imagen…", "Compartir imaxe…"),
+    "share": ("Share via…", "Compartir con…", "Compartir con…"),
+    "delivery": ("Share options", "Al compartir", "Ao compartir"),
+    "with_text": ("Image and text", "Imagen y texto", "Imaxe e texto"),
+    "image_only": ("Image only", "Solo imagen", "Só imaxe"),
+    "copy_caption": ("Image + copy caption", "Imagen + copiar pie", "Imaxe + copiar pé"),
+    "with_text_hint": ("The other app may separate or skip the text.",
+                       "La otra app puede separar u omitir el texto.",
+                       "A outra app pode separar ou omitir o texto."),
+    "copy_caption_hint": ("Paste the caption with Ctrl+V before sending.",
+                          "Pega el pie con Ctrl+V antes de enviar.",
+                          "Pega o pé con Ctrl+V antes de enviar."),
     "image": ("Copy image", "Copiar imagen", "Copiar imaxe"),
     "text": ("Copy message", "Copiar mensaje", "Copiar mensaxe"),
     "save": ("Save PNG", "Guardar PNG", "Gardar PNG"),

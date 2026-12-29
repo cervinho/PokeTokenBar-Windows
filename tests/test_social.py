@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -15,7 +15,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from poketokenbar_windows.models import UsageEntry, UsageSnapshot
-from poketokenbar_windows.share_dialog import ShareDialog, combined_copy
+from poketokenbar_windows.share_dialog import ShareDialog, combined_copy, fill_share_package
 from poketokenbar_windows.social import (
     DOWNLOAD, REGIONS, date_label, period_label, poster_layout, previous_total,
     recap, region_ids, render, words,
@@ -62,6 +62,9 @@ class ShareTests(unittest.TestCase):
             model = SimpleNamespace(settings=settings, language="gl", collection=[], share_dex=[],
                                     catches=[], _snapshot=UsageSnapshot(), strings={"share": "Compartir"})
             dialog = ShareDialog(None, model, "usage", 0, None)
+            self.assertEqual(dialog.delivery.currentData(), "with_text")
+            dialog.delivery.setCurrentIndex(dialog.delivery.findData("copy_caption"))
+            self.assertIn("Ctrl+V", dialog.status.text())
             self.assertFalse(dialog.flags["cost"].isChecked())
             self.assertNotIn("alias", dialog.flags)
             self.assertEqual(dialog.alias.text(), os.environ.get("USERNAME", "")[:32])
@@ -80,6 +83,7 @@ class ShareTests(unittest.TestCase):
             dialog.deleteLater()
             preview = ShareDialog(None, model, "usage", 0, None)
             self.assertEqual([k for k, v in preview.flags.items() if v.isChecked()], ["cost"])
+            self.assertEqual(preview.delivery.currentData(), "copy_caption")
             self.assertIn(DOWNLOAD, preview.message)
             self.assertNotIn("Hidden trainer", preview.message)
             expected = preview.image
@@ -95,6 +99,19 @@ class ShareTests(unittest.TestCase):
             preview.close()
             preview.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_share_package_supports_caption_and_image_only(self):
+        for caption in ("", "Captura shiny ★\n" + DOWNLOAD):
+            package = Mock()
+            file, bitmap = object(), object()
+            fill_share_package(package, file, bitmap, caption)
+            package.set_storage_items.assert_called_once_with([file])
+            package.set_bitmap.assert_called_once_with(bitmap)
+            if caption:
+                package.set_text.assert_called_once_with(caption)
+                self.assertEqual(package.properties.description, caption)
+            else:
+                package.set_text.assert_not_called()
 
     def test_preview_centers_zoom_on_clicked_image_point(self):
         with TemporaryDirectory() as tmp:
