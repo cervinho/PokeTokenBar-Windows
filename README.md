@@ -135,7 +135,7 @@ The Windows port reads the same underlying local formats as upstream and uses na
 | Tool | Windows locations / behavior |
 |---|---|
 | Claude Code | `$env:CLAUDE_CONFIG_DIR\projects`, `%USERPROFILE%\.config\claude\projects`, `%USERPROFILE%\.claude\projects`; classic and Microsoft Store Claude Desktop session stores under AppData are also probed |
-| Codex | `$env:CODEX_HOME\sessions` or `%USERPROFILE%\.codex\sessions`, plus `archived_sessions` |
+| Codex | `$env:CODEX_HOME\sessions` or `%USERPROFILE%\.codex\sessions`, plus `archived_sessions` (both `*.jsonl` and `*.jsonl.zst`) |
 | Gemini CLI | `%USERPROFILE%\.gemini\tmp\**\chats\*.json(l)` |
 | OpenCode | `$env:OPENCODE_DATA_DIR` or `%USERPROFILE%\.local\share\opencode` (the Windows location documented by OpenCode) |
 | Hermes Agent | `$env:HERMES_HOME\state.db` or `%USERPROFILE%\.hermes\state.db` |

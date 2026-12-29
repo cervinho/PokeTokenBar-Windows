@@ -11,6 +11,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import zstandard
+
 from .models import ProviderUsage, UsageEntry, UsageSnapshot
 from .pricing import cost_for
 from .usage_history import DailyUsage, update_usage_archive
@@ -139,7 +141,11 @@ def _dedup_keep_max(entries: Iterable[UsageEntry]) -> list[UsageEntry]:
 
 def _iter_jsonl(path: Path) -> Iterator[dict[str, Any]]:
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
+        if path.suffix == ".zst":
+            stream = zstandard.open(path, "rt", encoding="utf-8", errors="replace")
+        else:
+            stream = path.open("r", encoding="utf-8", errors="replace")
+        with stream as handle:
             for line in handle:
                 if not line.strip():
                     continue
@@ -149,7 +155,7 @@ def _iter_jsonl(path: Path) -> Iterator[dict[str, Any]]:
                     continue
                 if isinstance(obj, dict):
                     yield obj
-    except OSError:
+    except (OSError, zstandard.ZstdError):
         return
 
 
@@ -279,8 +285,9 @@ def scan_codex(since: datetime) -> list[UsageEntry]:
     roots = _paths_from_env("CODEX_HOME") or [home / ".codex"]
     entries: list[UsageEntry] = []
     for root in roots:
-        files = list(_files_newer(root / "sessions", ("**/*.jsonl",), since))
-        files += list(_files_newer(root / "archived_sessions", ("**/*.jsonl",), since))
+        patterns = ("**/*.jsonl", "**/*.jsonl.zst")
+        files = list(_files_newer(root / "sessions", patterns, since))
+        files += list(_files_newer(root / "archived_sessions", patterns, since))
         for path in files:
             model = "codex"
             turn = 0
