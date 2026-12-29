@@ -1018,6 +1018,35 @@ Rectangle {
         }
     }
 
+    component ShareButton: Button {
+        id: shareControl
+        required property string description
+        implicitWidth: 34
+        implicitHeight: 32
+        padding: 0
+        activeFocusOnTab: true
+        Accessible.name: description
+        Accessible.role: Accessible.Button
+        FocusFrame { }
+        AppToolTip {
+            requestedVisible: shareControl.hovered || shareControl.visualFocus
+            text: shareControl.description
+        }
+        background: Rectangle {
+            radius: 7
+            color: shareControl.down || shareControl.hovered || shareControl.visualFocus
+                   ? root.accentSurface : "transparent"
+        }
+        contentItem: Text {
+            text: "\uE72D"
+            font.family: "Segoe MDL2 Assets"
+            font.pixelSize: 17
+            color: shareControl.enabled ? root.accentColor : root.mutedColor
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
+
     component AppButton: Button {
         id: control
         property string accessibleName: text
@@ -1627,6 +1656,13 @@ Rectangle {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Text { objectName: "companionName"; text: appModel.companionName; color: root.textColor; font.pixelSize: 24; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    ShareButton {
+                                        objectName: "shareUsage"
+                                        enabled: !appModel.loading
+                                        Layout.preferredHeight: 30
+                                        description: appModel.strings.share_usage
+                                        onClicked: appModel.share("usage", 0)
+                                    }
                                     AppButton {
                                         objectName: "homeRefreshButton"
                                         Layout.preferredHeight: 30
@@ -2145,6 +2181,12 @@ Rectangle {
                                 }
                             }
                             Item { Layout.fillWidth: true }
+                            ShareButton {
+                                objectName: "shareDex"
+                                visible: root.collectionMode === "dex"
+                                description: appModel.strings.share + " Pokédex"
+                                onClicked: appModel.share("dex", 0)
+                            }
                         }
                         RowLayout {
                             objectName: "dexFilterRow"
@@ -2404,6 +2446,7 @@ Rectangle {
                     Repeater {
                         model: root.collectionMode === "catches" ? appModel.catches : []
                         Panel {
+                            required property int index
                             required property var modelData
                             Layout.fillWidth: true
                             Layout.leftMargin: 14
@@ -2463,6 +2506,14 @@ Rectangle {
                                         }
                                     }
                                 }
+                            }
+                            ShareButton {
+                                objectName: "shareCatch"
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 8
+                                description: appModel.strings.share + " " + modelData.name
+                                onClicked: appModel.share("catch", index)
                             }
                         }
                     }

@@ -824,7 +824,7 @@ def scan_all(
     providers: dict[str, ProviderUsage] = {}
     for provider, scanner in SCANNERS.items():
         try:
-            entries = scanner(month)
+            entries = scanner(min(week, month))
         except Exception as exc:  # noqa: BLE001  # a broken local DB should not take down the tray
             errors[provider] = f"{type(exc).__name__}: {exc}"
             entries = []
@@ -837,6 +837,7 @@ def scan_all(
             continue
         usage = ProviderUsage(
             provider=provider, entry_count=len(entries),
+            week_daily=[0] * (today.weekday() + 1),
             month_daily=month_daily_series(entries, now),
             month_daily_cost=month_daily_cost_series(entries, now),
         )
@@ -849,6 +850,7 @@ def scan_all(
                 usage.month_tokens += entry.total_tokens
                 usage.month_cost += entry_cost
             if local_day >= week.date():
+                usage.week_daily[local_day.weekday()] += entry.total_tokens
                 usage.week_tokens += entry.total_tokens
                 usage.week_cost += entry_cost
             if entry.date >= block:

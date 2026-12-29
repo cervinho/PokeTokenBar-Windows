@@ -103,6 +103,7 @@ try {
         "--paths", (Join-Path $root "src"),
         "--add-data", "$(Join-Path $root 'src\poketokenbar_windows\qml');poketokenbar_windows\qml",
         "--collect-all", "PySide6",
+        "--collect-all", "winrt",
         (Join-Path $root "scripts\pyinstaller_entry.py")
     )
     & $python -m PyInstaller @pyInstallerArgs

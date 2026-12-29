@@ -26,6 +26,9 @@ FRESH_EGG_PRICE = 1_000_000_000
 SHINY_DENOMINATOR = 64
 SHINY_CHARM_DENOMINATOR = 48
 DITTO_SPECIES_ID = 132
+LAST_SPECIES_ID = 649
+# Gen I–V, including every reachable evolution. Ditto is a standalone excluded hatch.
+COLLECTIBLE_IDS = tuple(i for i in range(1, LAST_SPECIES_ID + 1) if i != DITTO_SPECIES_ID)
 
 NATURES = [
     "Hardy", "Lonely", "Brave", "Adamant", "Naughty",
@@ -140,10 +143,10 @@ class PokeAPIClient:
 
     def _final_ids(self, node: dict[str, Any]) -> set[int]:
         children = [c for c in node.get("evolves_to", []) if isinstance(c, dict)]
-        supported = [c for c in children if (_species_id(c.get("species")) or 9999) <= 649]
+        supported = [c for c in children if (_species_id(c.get("species")) or 9999) <= LAST_SPECIES_ID]
         if not supported:
             species_id = _species_id(node.get("species"))
-            return {species_id} if species_id is not None and species_id <= 649 else set()
+            return {species_id} if species_id is not None and species_id <= LAST_SPECIES_ID else set()
         finals: set[int] = set()
         for child in supported:
             finals.update(self._final_ids(child))
@@ -154,10 +157,10 @@ class PokeAPIClient:
         completed_finals: set[tuple[int, int]] | None = None,
     ) -> list[int]:
         species_id = _species_id(node.get("species"))
-        if species_id is None or species_id > 649:
+        if species_id is None or species_id > LAST_SPECIES_ID:
             return []
         children = [c for c in node.get("evolves_to", []) if isinstance(c, dict)]
-        supported = [c for c in children if (_species_id(c.get("species")) or 9999) <= 649]
+        supported = [c for c in children if (_species_id(c.get("species")) or 9999) <= LAST_SPECIES_ID]
         if not supported:
             return [species_id]
         base_id = base_id or species_id
@@ -185,7 +188,7 @@ class PokeAPIClient:
         completed_bases = {base_id for base_id, _ in completed_finals}
         last_error: Exception | None = None
         for _ in range(max_attempts):
-            species_id = random.randint(1, 649)
+            species_id = random.randint(1, LAST_SPECIES_ID)
             if species_id == DITTO_SPECIES_ID:
                 continue
             try:
