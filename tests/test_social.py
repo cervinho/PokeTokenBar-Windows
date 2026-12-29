@@ -151,6 +151,46 @@ class ShareTests(unittest.TestCase):
             self.assertLess(height, 1800)
             self.assertLessEqual(514 + ((size + cols - 1) // cols) * step, height - 224)
 
+    def test_night_follows_only_the_featured_variant_and_preserves_privacy(self):
+        labels = words("gl")
+        row = dict(name="A", number="#001", traits="Rare", date="2026", rarity="rare",
+                   shiny=True, stages=[dict(owned=True, name="A")])
+        normal = dict(row, shiny=False)
+        species = dict(name="A", number="#001", speciesId=1, rarity="rare", hasShiny=True,
+                       showShiny=False, representative=True)
+        shiny = dict(species, showShiny=True)
+        data = recap(UsageSnapshot(), "today", None, [])
+        data["catches"] = [row]
+        options = dict(providers=True, cost=False, pokemon=True)
+
+        def color(image):
+            return image.pixelColor(5, 1).name()
+
+        day_color, night_color = "#6ef2cc", "#ffc866"
+        for kind in ("trainer", "usage"):
+            for hero, expected in ((species, day_color), (shiny, night_color)):
+                with self.subTest(kind=kind, shiny=hero["showShiny"]):
+                    image = render(kind, labels, [hero], [row], "", options=options, data=data)
+                    self.assertEqual(color(image), expected)
+        for i, expected in enumerate((night_color, day_color)):
+            image = render("catch", labels, [shiny], [row, normal], "", index=i)
+            self.assertEqual(color(image), expected)
+        self.assertEqual(color(render("poster", labels, [shiny], [row], "")), day_color)
+        options["pokemon"] = False
+        hidden = render("usage", labels, [shiny], [row], "", data=data, options=options)
+        plain = render("usage", labels, [], [], "", data=dict(data, catches=[]), options=options)
+        self.assertEqual(hidden, plain)
+
+    def test_recaps_can_feature_current_companion_without_new_catches(self):
+        labels = words("gl")
+        data = recap(UsageSnapshot(), "today", None, [])
+        options = dict(providers=False, cost=True, pokemon=True)
+        current = dict(shiny=True, current=True, number="#001")
+        image = render("usage", labels, [], [current], "", options=options, data=data)
+        self.assertEqual(image.pixelColor(5, 1).name(), "#ffc866")
+        stale = render("usage", labels, [], [dict(current, current=False)], "", options=options, data=data)
+        self.assertEqual(stale.pixelColor(5, 1).name(), "#6ef2cc")
+
     def test_all_formats_and_unreached_stages(self):
         row = dict(name="A", number="#001", traits="Rare", date="2026", rarity="rare",
                    shiny=True, stages=[dict(owned=True, name="A"), dict(owned=False, name="Future")])

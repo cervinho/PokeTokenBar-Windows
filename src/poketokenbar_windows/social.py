@@ -174,19 +174,45 @@ def download_qr():
     return image
 
 
+def featured_pokemon(kind, dex, catches, index, options, data):
+    if kind == "poster" or (kind == "usage" and not options["pokemon"]):
+        return {}
+    if kind == "catch":
+        return catches[index]
+    # The chosen variant wins even when other recent catches are shiny.
+    chosen = next((row for row in dex if row.get("representative")), None)
+    if chosen:
+        return chosen
+    current = next((row for row in catches if row.get("current")), None)
+    recent = data["catches"] if kind == "usage" else catches
+    return current or (recent[0] if recent else {})
+
+
 class Canvas:
-    def __init__(self, height, labels, accent=MINT):
+    def __init__(self, height, labels, night=False):
         self.t = labels
-        self.accent = accent
+        self.night = night
+        self.accent = "#ffc866" if night else MINT
+        self.panel = "#29264a" if night else PANEL
+        self.track = "#4b416e" if night else "#354c6d"
         self.image = QImage(1080, height, QImage.Format_RGB32)
         self.p = QPainter(self.image)
         self.p.setRenderHint(QPainter.Antialiasing)
         gradient = QLinearGradient(0, 0, 920, 1200)
-        gradient.setColorAt(0, QColor("#213961"))
-        gradient.setColorAt(1, QColor("#091628"))
+        gradient.setColorAt(0, QColor("#352768" if night else "#213961"))
+        gradient.setColorAt(1, QColor("#100f26" if night else "#091628"))
         self.p.fillRect(self.image.rect(), gradient)
-        self.p.setPen(QPen(QColor(accent), 12))
+        self.p.setPen(QPen(QColor(self.accent), 12))
         self.p.drawLine(0, 0, 1080, 0)
+
+    def halo(self, cx, cy):
+        self.p.setPen(QPen(QColor("#125c6ac4" if self.night else "#0e83dffc"), 43))
+        self.p.setBrush(Qt.NoBrush)
+        for radius in (158, 228, 298):
+            self.p.drawEllipse(cx - radius, cy - radius, radius * 2, radius * 2)
+        stars = [(-151, -78, 18), (82, -47, 22), (-105, 70, 19), (58, 48, 13), (-124, 1, 13)]
+        for dx, dy, size in stars:
+            self.label(cx + dx, cy + dy - 23, 40, "✦", size, "#c4b8ff" if self.night else "#a4e7ef")
 
     def label(self, x, y, width, value, size=32, color=WHITE, align="left", bold=True):
         font = QFont("Segoe UI")
@@ -201,9 +227,9 @@ class Canvas:
         self.p.drawText(QRect(x, y, width, size + 22), flags[align] | Qt.AlignVCenter,
                         QFontMetrics(font).elidedText(str(value), Qt.ElideRight, width))
 
-    def box(self, x, y, w, h, color=PANEL, radius=22):
+    def box(self, x, y, w, h, color=None, radius=22):
         self.p.setPen(Qt.NoPen)
-        self.p.setBrush(QColor(color))
+        self.p.setBrush(QColor(color or self.panel))
         self.p.drawRoundedRect(x, y, w, h, radius, radius)
 
     def sprite(self, row, x, y, size):
@@ -219,6 +245,9 @@ class Canvas:
             self.box(x+margin, y+margin, size-margin*2, size-margin*2,
                      "#" + alpha + self.accent[1:], size)
         self.sprite(row, x-24, y-24, size+48)
+        if self.night:
+            for dx, dy in [(0.15, 0.12), (0.80, 0.75), (0.9, 0.27), (0.07, 0.67)]:
+                self.label(x + int(dx*size), y + int(dy*size), 42, "✦", 29, GOLD)
 
     def header(self, title, alias):
         self.label(56, 35, 560, title.upper(), 32, self.accent)
@@ -226,12 +255,13 @@ class Canvas:
 
     def footer(self):
         y = self.image.height() - 224
-        self.box(0, y, 1080, 224, "#081427", 0)
+        footer_bg = "#100e22" if self.night else "#081427"
+        self.box(0, y, 1080, 224, footer_bg, 0)
         self.box(54, y+76, 72, 72, WHITE, 36)
         self.p.setBrush(QColor("#ff646c"))
         self.p.drawPie(54, y+76, 72, 72, 0, 180*16)
-        self.box(54, y+108, 72, 8, "#081427", 0)
-        self.box(75, y+97, 30, 30, "#081427", 15)
+        self.box(54, y+108, 72, 8, footer_bg, 0)
+        self.box(75, y+97, 30, 30, footer_bg, 15)
         self.box(82, y+104, 16, 16, WHITE, 8)
         self.label(150, y+26, 650, "PokeTokenBar  ·  Windows  ·  v" + __version__, 33)
         QSvgRenderer(SVG).render(self.p, QRectF(151, y+98, 30, 30))
@@ -241,6 +271,8 @@ class Canvas:
         self.p.drawImage(1024-qr.width(), y+(224-qr.height())//2, qr)
 
     def trainer(self, rows, catches, hero, alias):
+        if hero:
+            self.halo(828, 285)
         self.header(self.t["trainer"], alias)
         self.hero(hero, 663, 120, 330)
         self.label(56, 120, 590, hero.get("name", "Pokédex"), 76)
@@ -250,7 +282,7 @@ class Canvas:
             x = 56 + 194*i
             self.label(x, 311, 180, value, 54)
             self.label(x, 382, 180, title, 26, MUTED)
-        self.box(56, 458, 968, 10, "#354c6d", 5)
+        self.box(56, 458, 968, 10, self.track, 5)
         if rows:
             self.box(56, 458, max(6, round(968*len(rows)/len(COLLECTIBLE_IDS))), 10, self.accent, 5)
         self.label(745, 486, 279, f"{len(rows)} / {len(COLLECTIBLE_IDS)}", 30, MUTED, "right")
@@ -301,6 +333,7 @@ class Canvas:
                            f"{number:03}", 16, WHITE if row else MUTED, "center")
 
     def card(self, row, alias):
+        self.halo(540, 402)
         self.header(self.t["catch"], alias)
         self.label(56, 104, 630, row["number"], 40, MUTED)
         if row["shiny"]:
@@ -321,17 +354,24 @@ class Canvas:
 
     def usage(self, data, period, options, alias, hero):
         title = {"today": "day", "week": "weekly", "month": "monthly"}[period]
+        if hero:
+            self.halo(882, 231)
         self.header(self.t[title], alias)
         start, end = data["start"], data["end"]
         dates = period_label(start, end, period, self.t["lang"])
         self.label(56, 103, 560 if options["cost"] else 968, dates, 30, MUTED)
-        self.label(56, 166, 940, compact_tokens(data["total"]) + " tokens", 85)
+        if hero:
+            if options["cost"]:
+                self.sprite(hero, 787, 154, 198)
+            else:
+                self.sprite(hero, 760, 110, 244)
+        self.label(56, 166, 675 if hero else 940, compact_tokens(data["total"]) + " tokens", 85)
         if options["cost"]:
             self.label(630, 103, 394, f'{self.t["cost"]}   ${data["cost"]:,.2f}', 28, GOLD, "right")
         if data.get("partial"):
-            self.label(56, 277, 960, self.t["partial"], 28, GOLD)
+            self.label(56, 277, 690 if hero else 960, self.t["partial"], 28, GOLD)
         elif data["change"] is not None:
-            self.label(56, 277, 960, f'{data["change"]:+.0f}%   {self.t["vs"]}', 28, self.accent)
+            self.label(56, 277, 690 if hero else 960, f'{data["change"]:+.0f}%   {self.t["vs"]}', 28, self.accent)
         y = 358
         daily = data["daily"]
         if len(daily) > 1:
@@ -340,19 +380,22 @@ class Canvas:
             if peak:
                 high = start + timedelta(days=daily.index(peak))
                 self.label(88, y+14, 880, f'{self.t["peak"]}   ·   {date_label(high, self.t["lang"])}   ·   {compact_tokens(peak)} tokens', 28)
+            for line in range(3):
+                self.box(88, y+90+line*66, 904, 1, "#4b416e" if self.night else "#334d70", 0)
+            bar_color = "#af8cfe" if self.night else "#749be7"
             for i, count in enumerate(daily):
                 step = 894 / len(daily)
                 width = int(min(94, step*.8))
                 x = int(93 + step*(i+.5))
                 h = max(4, round(150*count/max(1, peak)))
-                self.box(x-width//2, y+230-h, width, h, self.accent if count == peak and peak else "#749be7", 6)
+                self.box(x-width//2, y+230-h, width, h, self.accent if count == peak and peak else bar_color, 6)
                 if len(daily) <= 14 or i % 3 == 0:
                     self.label(x-26, y+232, 52, (start+timedelta(days=i)).day, 21, MUTED, "center")
             y += 326
         if options["providers"]:
             for name, count in data["providers"]:
                 self.label(56, y, 280, name, 29)
-                self.box(355, y+17, 430, 17, PANEL, 8)
+                self.box(355, y+17, 430, 17, self.panel, 8)
                 self.box(355, y+17, max(3, round(430*count/data["total"])), 17, self.accent, 8)
                 self.label(800, y, 220, compact_tokens(count), 29, WHITE, "right")
                 y += 62
@@ -372,8 +415,8 @@ class Canvas:
 def render(kind, labels, dex, catches, alias, *, index=0, period="week", options=None, data=None, region=None):
     if kind in ("poster", "trainer"):
         dex = [r for r in dex if r["speciesId"] in COLLECTIBLE_IDS]
-    hero = next((r for r in dex if r["representative"]), catches[0] if catches else {})
-    accent = MINT
+    hero = featured_pokemon(kind, dex, catches, index, options, data)
+    night = hero.get("showShiny", hero.get("shiny", False))
     if kind == "usage":
         height = 638 + (326 if len(data["daily"]) > 1 else 0)
         if options["providers"]:
@@ -381,21 +424,17 @@ def render(kind, labels, dex, catches, alias, *, index=0, period="week", options
         if options["pokemon"]:
             height += 236
     elif kind == "catch":
-        row = catches[index]
         height = 1400
-        accent = GOLD if row["shiny"] else {
-            "rare": "#c2a6ff", "uncommon": "#89d1ff", "legendary": "#ffa773"
-        }.get(row["rarity"], MINT)
     elif kind == "poster":
         height = poster_layout(dex, region)[3]
     else:
         height = 1040
-    canvas = Canvas(height, labels, accent)
+    canvas = Canvas(height, labels, night)
     try:
         if kind == "usage":
             canvas.usage(data, period, options, alias, hero)
         elif kind == "catch":
-            canvas.card(row, alias)
+            canvas.card(hero, alias)
         elif kind == "poster":
             canvas.poster(dex, alias, region)
         else:
