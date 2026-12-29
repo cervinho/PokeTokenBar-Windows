@@ -141,6 +141,7 @@ class ShareDialog(QDialog):
         self.kind = kind
         self.archive = archive
         self.snapshot = model._snapshot or UsageSnapshot()
+        self.month_series = getattr(model, "current_month_series", None)
         self.partial = getattr(model, "share_partial", True)
         self.manager = None
         self.pending = None
@@ -390,7 +391,7 @@ class ShareDialog(QDialog):
         dex, captures = self.localized_rows(lang)
         data = None
         if kind == "usage":
-            data = recap(self.snapshot, mode, self.archive, captures)
+            data = recap(self.snapshot, mode, self.archive, captures, self.month_series)
             data["partial"] = self.partial
             summary = labels[mode] + " · " + compact_tokens(data["total"]) + " tokens"
         elif kind == "catch":

@@ -1016,6 +1016,17 @@ class QmlViewModel(QObject):
         index = year * 12 + month - 1 + step
         return f"{index // 12:04d}-{index % 12 + 1:02d}"
 
+    @property
+    def current_month_series(self):
+        """Use the same retained history for the home graph and the shared recap."""
+        if self._snapshot is None:
+            return None
+        series = self._snapshot.archived_month or (self._snapshot.month_daily, self._snapshot.month_daily_cost)
+        backfill = (self._month_history or {}).get(self._current_month)
+        if backfill and sum(backfill[0]) > sum(series[0]):
+            return backfill
+        return series
+
     def _rebuild_month_trend(self) -> None:
         if self._snapshot is None or not self._selected_month:
             return
@@ -1025,11 +1036,8 @@ class QmlViewModel(QObject):
         earliest = min(history, default=self._current_month)
         is_current = self._selected_month == self._current_month
         if is_current:
-            tokens, costs = self._snapshot.archived_month or (self._snapshot.month_daily, self._snapshot.month_daily_cost)
+            tokens, costs = self.current_month_series
             today_day = self._snapshot.scanned_at.astimezone().day if self._snapshot.scanned_at else len(tokens)
-            backfill = history.get(self._current_month)
-            if backfill and sum(backfill[0]) > sum(tokens):
-                tokens, costs = backfill
             tokens, costs = tokens[:today_day], costs[:today_day]
         else:
             tokens, costs = history.get(self._selected_month, ([], []))

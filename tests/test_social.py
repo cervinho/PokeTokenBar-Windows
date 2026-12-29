@@ -14,7 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QLabel
 
-from poketokenbar_windows.models import UsageEntry, UsageSnapshot
+from poketokenbar_windows.models import ProviderUsage, UsageEntry, UsageSnapshot
 from poketokenbar_windows.share_dialog import ShareDialog, combined_copy, fill_share_package
 from poketokenbar_windows.social import (
     DOWNLOAD, REGIONS, date_label, period_label, poster_layout, previous_total,
@@ -45,6 +45,24 @@ class ShareTests(unittest.TestCase):
         self.assertEqual(weekly["cost"], 1.5)
         self.assertEqual(len(weekly["catches"]), 3)
         self.assertEqual(recap(snapshot, "month", None, rows)["daily"], [10])
+
+    def test_month_uses_retained_usage_after_logs_rotate(self):
+        now = datetime(2026, 4, 2, 15).astimezone()
+        recent = ProviderUsage("codex", month_tokens=10, month_daily=[0, 10], month_cost=1)
+        snap = UsageSnapshot({"codex": recent}, now, archived_month=([35, 10, 0], [3, 1, 0]))
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"usage.db"
+            update_usage_archive(path, {("2026-04-01", "codex"): (35, 3),
+                                        ("2026-04-02", "codex"): (10, 1)}, through=now.date())
+            month = recap(snap, "month", path, [])
+            self.assertEqual(month["total"], 45)
+            self.assertEqual(month["cost"], 4)
+            self.assertEqual(month["daily"], [35, 10])
+            self.assertEqual(month["providers"], [("Codex", 45)])
+            newer = recap(snap, "month", path, [], ([40, 10], [4, 1]))
+            self.assertEqual(newer["total"], 50)
+            self.assertEqual(newer["providers"], [])
+            self.assertEqual(recap(snap, "today", path, [])["total"], 0)
 
     def test_comparison_requires_matching_days(self):
         start = datetime(2026, 4, 6).date()

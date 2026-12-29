@@ -135,7 +135,24 @@ def previous_total(path, start, end, period):
         return None
 
 
-def recap(snapshot, period, archive, catches):
+def archived_providers(path, start, end, total):
+    """Omit a breakdown if the archive no longer matches the preview snapshot."""
+    if not path or not path.is_file():
+        return []
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.1)) as db:
+            rows = db.execute(
+                "SELECT provider, SUM(tokens) FROM daily_usage WHERE day BETWEEN ? AND ? GROUP BY provider",
+                (start.isoformat(), end.isoformat()),
+            ).fetchall()
+    except sqlite3.Error:
+        return []
+    if sum(count for _, count in rows) != total:
+        return []
+    return [(PROVIDER_LABELS.get(key, key.title()), count) for key, count in rows if count]
+
+
+def recap(snapshot, period, archive, catches, month_series=None):
     end = (snapshot.scanned_at or datetime.now()).astimezone().date()
     start = {"today": end, "week": end - timedelta(days=end.weekday()), "month": end.replace(day=1)}[period]
     daily = [0] * ((end - start).days + 1)
@@ -150,6 +167,14 @@ def recap(snapshot, period, archive, catches):
         for i, value in enumerate(series[:len(daily)]):
             daily[i] += value
     total = sum(v for _, v in providers)
+    retained = month_series or snapshot.archived_month
+    if period == "month" and retained and retained[0]:
+        history, costs = retained
+        daily = history[:end.day]
+        cost = sum(costs[:end.day])
+        if sum(daily) != total:
+            total = sum(daily)
+            providers = archived_providers(archive, start, end, total)
     previous = previous_total(archive, start, end, period)
     selected = []
     for row in catches:
