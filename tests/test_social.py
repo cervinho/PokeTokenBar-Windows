@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -62,8 +62,8 @@ class ShareTests(unittest.TestCase):
             model = SimpleNamespace(settings=settings, language="gl", collection=[], share_dex=[],
                                     catches=[], _snapshot=UsageSnapshot(), strings={"share": "Compartir"})
             dialog = ShareDialog(None, model, "usage", 0, None)
-            self.assertEqual(dialog.delivery.currentData(), "with_text")
-            dialog.delivery.setCurrentIndex(dialog.delivery.findData("copy_caption"))
+            self.assertFalse(hasattr(dialog, "delivery"))
+            self.assertIn("Descargar ou actualizar: " + DOWNLOAD, dialog.message)
             self.assertIn("Ctrl+V", dialog.status.text())
             self.assertFalse(dialog.flags["cost"].isChecked())
             self.assertNotIn("alias", dialog.flags)
@@ -83,7 +83,6 @@ class ShareTests(unittest.TestCase):
             dialog.deleteLater()
             preview = ShareDialog(None, model, "usage", 0, None)
             self.assertEqual([k for k, v in preview.flags.items() if v.isChecked()], ["cost"])
-            self.assertEqual(preview.delivery.currentData(), "copy_caption")
             self.assertIn(DOWNLOAD, preview.message)
             self.assertNotIn("Hidden trainer", preview.message)
             expected = preview.image
@@ -100,18 +99,49 @@ class ShareTests(unittest.TestCase):
             preview.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
-    def test_share_package_supports_caption_and_image_only(self):
-        for caption in ("", "Captura shiny ★\n" + DOWNLOAD):
-            package = Mock()
-            file, bitmap = object(), object()
-            fill_share_package(package, file, bitmap, caption)
-            package.set_storage_items.assert_called_once_with([file])
-            package.set_bitmap.assert_called_once_with(bitmap)
-            if caption:
-                package.set_text.assert_called_once_with(caption)
-                self.assertEqual(package.properties.description, caption)
-            else:
-                package.set_text.assert_not_called()
+    def test_share_package_offers_photo_first_then_caption(self):
+        caption = "Captura shiny ★\n" + DOWNLOAD
+        package = Mock()
+        file, bitmap = object(), object()
+        fill_share_package(package, file, bitmap, caption)
+        self.assertEqual(package.method_calls, [
+            call.set_storage_items([file]), call.set_bitmap(bitmap), call.set_text(caption),
+        ])
+        self.assertEqual(package.properties.description, caption)
+
+    def test_drag_supplies_one_png_and_copies_caption_only_on_drop(self):
+        with TemporaryDirectory() as tmp:
+            model = SimpleNamespace(settings=QSettings(str(Path(tmp)/"test.ini"), QSettings.IniFormat),
+                                    language="gl", collection=[], share_dex=[], catches=[],
+                                    _snapshot=UsageSnapshot(), strings={"share": "Compartir"})
+            dialog = ShareDialog(None, model, "usage", 0, None)
+            dialog.show()
+            self.app.processEvents()
+            try:
+                for result in (Qt.IgnoreAction, Qt.CopyAction):
+                    with patch("poketokenbar_windows.share_dialog.QDrag") as drag, \
+                            patch("poketokenbar_windows.share_dialog.QApplication.clipboard") as clipboard:
+                        drag.return_value.exec.return_value = result
+                        preview = dialog.preview
+                        point = preview.rect().center()
+                        QTest.mousePress(preview, Qt.LeftButton, pos=point)
+                        QTest.mouseMove(preview, point + QPoint(40, 0))
+                        QTest.mouseRelease(preview, Qt.LeftButton, pos=point)
+                        self.assertFalse(dialog.zoom)
+                        drag.return_value.exec.assert_called_once_with(Qt.CopyAction)
+                        mime = drag.return_value.setMimeData.call_args.args[0]
+                        self.assertEqual(len(mime.urls()), 1)
+                        path = Path(mime.urls()[0].toLocalFile())
+                        if result == Qt.CopyAction:
+                            self.assertEqual(QImage(str(path)), dialog.image)
+                            clipboard.return_value.setText.assert_called_once_with(dialog.message)
+                        else:
+                            clipboard.assert_not_called()
+                            self.assertFalse(path.exists())
+            finally:
+                dialog.close()
+                dialog.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_labels_and_checkboxes_blend_into_each_app_theme(self):
         from poketokenbar_windows.ui import theme_stylesheet

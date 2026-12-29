@@ -7,8 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from PySide6.QtCore import QMimeData, QPointF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QPainter, QPen, QPixmap
+from PySide6.QtCore import QMimeData, QPointF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QCursor, QDrag, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
@@ -27,13 +27,17 @@ def share_folder():
     return TemporaryDirectory(prefix="PokeTokenBar-", ignore_cleanup_errors=True)
 
 
-def windows_file(image):
-    from winrt.windows.storage import StorageFile
-
+def temporary_png(image):
     path = Path(share_folder().name) / f"PokeTokenBar-{uuid4().hex}.png"
     if not image.save(str(path), "PNG"):
         raise ValueError("PNG encoding failed")
-    return StorageFile.get_file_from_path_async(str(path.resolve()))
+    return path.resolve()
+
+
+def windows_file(image):
+    from winrt.windows.storage import StorageFile
+
+    return StorageFile.get_file_from_path_async(str(temporary_png(image)))
 
 
 def zoom_cursor(zoomed):
@@ -61,13 +65,12 @@ def combined_copy(image, message):
 
 
 def fill_share_package(package, file, bitmap, caption):
-    """Offer one photo and optional text. The target decides how to present them."""
+    """Offer the photo first. The target controls presentation and message order."""
     package.properties.title = "PokeTokenBar"
     package.set_storage_items([file])
     package.set_bitmap(bitmap)
-    if caption:
-        package.properties.description = caption
-        package.set_text(caption)
+    package.properties.description = caption
+    package.set_text(caption)
 
 
 class Selector(QComboBox):
@@ -90,11 +93,31 @@ class TitleLabel(QLabel):
 
 class PreviewImage(QLabel):
     clicked = Signal(QPointF)
+    dragRequested = Signal()
+    press_position = None
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            self.clicked.emit(event.position())
-        super().mousePressEvent(event)
+            self.press_position = event.position()
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.press_position is not None and event.buttons() & Qt.LeftButton:
+            if (event.position() - self.press_position).manhattanLength() >= QApplication.startDragDistance():
+                self.press_position = None
+                self.dragRequested.emit()
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.press_position is not None:
+            self.press_position = None
+            if self.rect().contains(event.position().toPoint()):
+                self.clicked.emit(event.position())
+        else:
+            super().mouseReleaseEvent(event)
 
 
 class ShareDialog(QDialog):
@@ -182,6 +205,8 @@ class ShareDialog(QDialog):
         self.preview.setAccessibleName(name)
         self.area.setContentsMargins(12, 12, 12, 12)
         self.preview.clicked.connect(self.toggle_zoom)
+        self.preview.dragRequested.connect(self.drag_image)
+        self.preview.setAccessibleDescription(t["drag_hint"])
         self.area.setWidget(self.preview)
         layout.addWidget(self.area, 1)
         sidebar = QWidget(objectName="side")
@@ -242,14 +267,7 @@ class ShareDialog(QDialog):
         self.status = QLabel(objectName="status")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.PlainText)
-        self.delivery = Selector()
-        for value in ("with_text", "image_only", "copy_caption"):
-            self.delivery.addItem(t[value], value)
-        saved = self.settings.value("social/delivery", "with_text")
-        self.delivery.setCurrentIndex(max(0, self.delivery.findData(saved)))
-        field("delivery", self.delivery)
         controls.addWidget(self.status)
-        self.delivery.currentIndexChanged.connect(self.update_delivery)
         for key, action in [("share", self.share), ("both", self.copy_both),
                             ("image", self.copy_image), ("text", self.copy_message), ("save", self.save)]:
             button = QPushButton(t[key], objectName="send" if key == "share" else key)
@@ -264,13 +282,28 @@ class ShareDialog(QDialog):
         self.finished.connect(self.release_manager)
         self.refresh()
 
-    def update_delivery(self):
-        mode = self.delivery.currentData()
-        self.settings.setValue("social/delivery", mode)
-        hint = self.t.get(mode + "_hint", "")
-        self.status.setText(hint)
-        self.delivery.setAccessibleDescription(hint)
-        self.send.setToolTip(self.message if mode != "image_only" else "")
+    def drag_image(self):
+        # Give the target a single real file. Only copy the matching caption
+        # after a successful drop so cancelling a drag preserves the clipboard.
+        caption = self.message
+        try:
+            path = temporary_png(self.image)
+        except (OSError, ValueError):
+            self.status.setText(self.t["failed"])
+            return
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(path))])
+        drag = QDrag(self.preview)
+        drag.setMimeData(mime)
+        drag.setPixmap(self.preview.pixmap().scaled(144, 144, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        if drag.exec(Qt.CopyAction) == Qt.CopyAction:
+            QApplication.clipboard().setText(caption)
+            self.status.setText(self.t["caption_copied"])
+        else:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass  # The share folder is cleaned at exit if a target still holds the file.
 
     def _alias_changed(self, value):
         self.settings.setValue("social/alias", value)
@@ -367,11 +400,12 @@ class ShareDialog(QDialog):
             valid = set(region_ids(region)) if region else None
             rows = [r for r in dex if valid is None or r["speciesId"] in valid]
             summary = f'{region or "Pokédex"} · {len(rows)} {labels["dex"]} · {sum(r["hasShiny"] for r in rows)} Shiny'
-        self.message = f'{summary}\nPokeTokenBar · Windows\n{labels["download"]}  {DOWNLOAD}'
+        self.message = f'{summary}\nPokeTokenBar · Windows\n{labels["download"]}: {DOWNLOAD}'
         self.image = render(kind, labels, dex, captures, alias, index=self.index,
                             period=mode, options=options, data=data, region=region)
         self.zoom = False
-        self.update_delivery()
+        self.status.setText(self.t["drag_hint"])
+        self.send.setToolTip(self.message)
         self.fit()
 
     def copy_both(self):
@@ -405,7 +439,7 @@ class ShareDialog(QDialog):
         self.release_manager()
         try:
             # Snapshot all content before the asynchronous file handoff.
-            self.pending = (windows_file(self.image), self.delivery.currentData(), self.message)
+            self.pending = (windows_file(self.image), self.message)
             self.send.setEnabled(False)
             self.timer.start(15)
         except (ImportError, OSError, RuntimeError, ValueError, TypeError):
@@ -418,14 +452,13 @@ class ShareDialog(QDialog):
             from winrt.windows.storage.streams import RandomAccessStreamReference
             from winrt.windows.applicationmodel.datatransfer.interop import get_for_window, show_share_ui_for_window
 
-            operation, mode, message = self.pending
+            operation, caption = self.pending
             if operation.status == AsyncStatus.STARTED:
                 return
             file = operation.get_results()
             bitmap = RandomAccessStreamReference.create_from_file(file)
             hwnd = int(self.winId())
             failure = self.t["fallback"]
-            caption = message if mode == "with_text" else ""
 
             def supply(sender, args):
                 try:
@@ -436,9 +469,6 @@ class ShareDialog(QDialog):
             manager = get_for_window(hwnd)
             self.token = manager.add_data_requested(supply)
             self.manager = manager
-            if mode == "copy_caption":
-                QApplication.clipboard().setText(message)
-                self.status.setText(self.t["copy_caption_hint"])
             show_share_ui_for_window(hwnd)
         except (ImportError, OSError, RuntimeError, ValueError, TypeError):
             self.release_manager()
