@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QEvent, QSettings
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
@@ -94,6 +95,41 @@ class ShareTests(unittest.TestCase):
             preview.close()
             preview.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_preview_centers_zoom_on_clicked_image_point(self):
+        with TemporaryDirectory() as tmp:
+            model = SimpleNamespace(settings=QSettings(str(Path(tmp)/"test.ini"), QSettings.IniFormat),
+                                    language="gl", collection=[], share_dex=[], catches=[],
+                                    _snapshot=UsageSnapshot(), strings={"share": "Compartir"})
+            dialog = ShareDialog(None, model, "usage", 0, None)
+            dialog.resize(740, 540)
+            dialog.show()
+            try:
+                self.app.processEvents()
+                preview = dialog.preview
+                for fx, fy in ((0.5, 0.5), (0.97, 0.98), (0.03, 0.03), (0.65, 0.61)):
+                    with self.subTest(x=fx, y=fy):
+                        size = preview.size()
+                        point = QPoint(round(fx * size.width()), round(fy * size.height()))
+                        QTest.mouseClick(preview, Qt.LeftButton, pos=point)
+                        self.app.processEvents()
+                        self.assertTrue(dialog.zoom)
+                        for bar, fraction in (
+                            (dialog.area.horizontalScrollBar(), point.x() / size.width()),
+                            (dialog.area.verticalScrollBar(), point.y() / size.height()),
+                        ):
+                            self.assertGreater(bar.maximum(), 0)
+                            center = fraction * (bar.maximum() + bar.pageStep()) - bar.pageStep() / 2
+                            expected = max(0, min(bar.maximum(), center))
+                            self.assertAlmostEqual(bar.value(), expected, delta=1)
+                        QTest.mouseClick(preview, Qt.LeftButton, pos=preview.rect().center())
+                        self.app.processEvents()
+                        self.assertFalse(dialog.zoom)
+                        self.assertEqual(preview.size(), size)
+            finally:
+                dialog.close()
+                dialog.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_week_month_and_peak_dates(self):
         start, end = date(2026, 12, 21), date(2026, 12, 26)

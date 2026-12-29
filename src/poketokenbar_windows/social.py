@@ -28,7 +28,7 @@ GOLD = "#ffda79"
 PANEL = "#1c3050"
 
 _WORDS = {
-    "share": ("Share via…", "Compartir con…", "Compartir con…"),
+    "share": ("Share image…", "Compartir imagen…", "Compartir imaxe…"),
     "image": ("Copy image", "Copiar imagen", "Copiar imaxe"),
     "text": ("Copy message", "Copiar mensaje", "Copiar mensaxe"),
     "save": ("Save PNG", "Guardar PNG", "Gardar PNG"),
@@ -41,7 +41,10 @@ _WORDS = {
     "poster": ("Collection poster", "Póster de colección", "Póster da colección"),
     "all": ("All regions", "Todas las regiones", "Todas as rexións"),
     "language": ("Export language", "Idioma de exportación", "Idioma da exportación"),
-    "both": ("Copy image + text", "Copiar imagen y texto", "Copiar imaxe e texto"),
+    "both": ("Copy in two formats", "Copiar en dos formatos", "Copiar en dous formatos"),
+    "paste_hint": ("The app you paste into chooses the image or the text.",
+                   "La aplicación de destino elige si pega la imagen o el texto.",
+                   "A aplicación de destino escolle se pega a imaxe ou o texto."),
     "format": ("Format", "Formato", "Formato"),
     "period": ("Period", "Período", "Período"),
     "region": ("Region", "Región", "Rexión"),

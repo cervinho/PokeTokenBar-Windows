@@ -65,6 +65,8 @@ For visible changes, show the owner separate before and after screenshots from t
 
 ## Project validation
 
+Run thorough technical checks yourself, including the user flows you can reproduce. Reserve owner feedback for preferences and any remaining checks that genuinely need the owner. Reuse the same parallel test profile across reviews. Back up its save and add representative examples there when needed. Keep automated and screenshot fixtures separate from that profile and never modify the owner's normal save for testing.
+
 When preparing a manual test profile, provide representative data covering the changed features, without requiring the user's own game save. Keep real provider values in the ordinary parallel test profile. Use clearly labelled fixtures when a live scenario cannot be reproduced (for example, multiple banked reset credits), or identify the scenarios covered by automated tests and screenshots.
 
 For Python changes, use the project virtual environment on Windows when available:

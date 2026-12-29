@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from PySide6.QtCore import QMimeData, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QMimeData, QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout,
@@ -79,11 +79,11 @@ class TitleLabel(QLabel):
 
 
 class PreviewImage(QLabel):
-    clicked = Signal()
+    clicked = Signal(QPointF)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            self.clicked.emit()
+            self.clicked.emit(event.position())
         super().mousePressEvent(event)
 
 
@@ -237,6 +237,9 @@ class ShareDialog(QDialog):
             button = QPushButton(t[key], objectName="send" if key == "share" else key)
             if key == "share":
                 self.send = button
+            elif key == "both":
+                button.setToolTip(t["paste_hint"])
+                button.setAccessibleDescription(t["paste_hint"])
             button.setAutoDefault(False)
             button.clicked.connect(action)
             controls.addWidget(button)
@@ -247,9 +250,22 @@ class ShareDialog(QDialog):
         self.settings.setValue("social/alias", value)
         self.refresh()
 
-    def toggle_zoom(self):
+    def toggle_zoom(self, position: QPointF):
+        # The click is local to the scaled image, excluding the surrounding margins.
+        scaled = self.preview.size()
         self.zoom = not self.zoom
         self.fit()
+        if self.zoom and not scaled.isEmpty():
+            x = position.x() * self.preview.width() / scaled.width()
+            y = position.y() * self.preview.height() / scaled.height()
+            # Wait for the viewport to account for both scroll bars.
+            QTimer.singleShot(0, self, lambda: self.center_zoom(x, y))
+
+    def center_zoom(self, x, y):
+        if self.zoom:
+            for bar, target in ((self.area.horizontalScrollBar(), x),
+                                (self.area.verticalScrollBar(), y)):
+                bar.setValue(round(target - bar.pageStep() / 2))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -330,7 +346,7 @@ class ShareDialog(QDialog):
 
     def copy_both(self):
         QApplication.clipboard().setMimeData(combined_copy(self.image, self.message))
-        self.status.setText(self.t["copied"])
+        self.status.setText(self.t["copied"] + ". " + self.t["paste_hint"])
 
     def copy_image(self):
         QApplication.clipboard().setImage(self.image)
