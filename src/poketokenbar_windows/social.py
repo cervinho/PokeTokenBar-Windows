@@ -205,6 +205,26 @@ def download_qr():
     return image
 
 
+def token_ticks(peak: int) -> range:
+    """Choose up to four evenly spaced intervals with round token counts."""
+    minimum = max(1, (peak + 3) // 4)
+    unit = 10 ** (len(str(minimum)) - 1)
+    step = next(n * unit for n in (1, 2, 3, 4, 5, 6, 8, 10) if n * unit >= minimum)
+    return range(0, max(1, peak) + step, step)
+
+
+def day_labels(length: int) -> set[int]:
+    if length <= 14:
+        return set(range(length))
+    # Leave at least two slots between the final pair of labels.
+    return set(range(0, length - 2, 3)) | {length - 1}
+
+
+def usage_header_height(data, options):
+    extra_line = options["cost"] and (data.get("partial") or data["change"] is not None)
+    return 404 if extra_line else 358
+
+
 def featured_pokemon(kind, dex, catches, index, options, data):
     if kind == "poster" or (kind == "usage" and not options["pokemon"]):
         return {}
@@ -390,20 +410,19 @@ class Canvas:
         self.header(self.t[title], alias)
         start, end = data["start"], data["end"]
         dates = period_label(start, end, period, self.t["lang"])
-        self.label(56, 103, 560 if options["cost"] else 968, dates, 30, MUTED)
+        self.label(56, 103, 675 if hero else 968, dates, 30, MUTED)
         if hero:
-            if options["cost"]:
-                self.sprite(hero, 787, 154, 198)
-            else:
-                self.sprite(hero, 760, 110, 244)
+            self.sprite(hero, 760, 110, 244)
         self.label(56, 166, 675 if hero else 940, compact_tokens(data["total"]) + " tokens", 85)
+        detail_y = 277
         if options["cost"]:
-            self.label(630, 103, 394, f'{self.t["cost"]}   ${data["cost"]:,.2f}', 28, GOLD, "right")
+            self.label(56, detail_y, 675, f'{self.t["cost"]}   ${data["cost"]:,.2f}', 28, GOLD)
+            detail_y += 46
         if data.get("partial"):
-            self.label(56, 277, 690 if hero else 960, self.t["partial"], 28, GOLD)
+            self.label(56, detail_y, 690 if hero else 960, self.t["partial"], 28, GOLD)
         elif data["change"] is not None:
-            self.label(56, 277, 690 if hero else 960, f'{data["change"]:+.0f}%   {self.t["vs"]}', 28, self.accent)
-        y = 358
+            self.label(56, detail_y, 690 if hero else 960, f'{data["change"]:+.0f}%   {self.t["vs"]}', 28, self.accent)
+        y = usage_header_height(data, options)
         daily = data["daily"]
         if len(daily) > 1:
             peak = max(daily)
@@ -411,16 +430,24 @@ class Canvas:
             if peak:
                 high = start + timedelta(days=daily.index(peak))
                 self.label(88, y+14, 880, f'{self.t["peak"]}   ·   {date_label(high, self.t["lang"])}   ·   {compact_tokens(peak)} tokens', 28)
-            for line in range(3):
-                self.box(88, y+90+line*66, 904, 1, "#4b416e" if self.night else "#334d70", 0)
+            ticks = token_ticks(peak)
+            scale = 148 / ticks[-1]
+            baseline = y + 230
+            for value in ticks:
+                line_y = baseline - round(value * scale)
+                self.label(72, line_y - 22, 74, compact_tokens(value), 22, MUTED, "right")
+                self.box(162, line_y, 830, 1, self.track, 0)
+            labels = day_labels(len(daily))
+            step = 830 / len(daily)
+            width = int(min(94, step * .8))
             bar_color = "#af8cfe" if self.night else "#749be7"
             for i, count in enumerate(daily):
-                step = 894 / len(daily)
-                width = int(min(94, step*.8))
-                x = int(93 + step*(i+.5))
-                h = max(4, round(150*count/max(1, peak)))
-                self.box(x-width//2, y+230-h, width, h, self.accent if count == peak and peak else bar_color, 6)
-                if len(daily) <= 14 or i % 3 == 0:
+                x = round(162 + step * (i + .5))
+                if count:
+                    h = max(2, round(count * scale))
+                    color = self.accent if count == peak else bar_color
+                    self.box(x-width//2, baseline-h, width, h, color, min(6, h//2))
+                if i in labels:
                     self.label(x-26, y+232, 52, (start+timedelta(days=i)).day, 21, MUTED, "center")
             y += 326
         if options["providers"]:
@@ -433,8 +460,10 @@ class Canvas:
         if options["pokemon"]:
             rows = data["catches"]
             self.box(56, y+22, 968, 208)
-            self.label(86, y+54, 335, f'{self.t["catches"]}  {len(rows)}', 35)
-            self.label(86, y+117, 335, f'★  {sum(r["shiny"] for r in rows)} Shiny', 28, GOLD)
+            shiny = sum(r["shiny"] for r in rows)
+            self.label(86, y + (54 if shiny else 86), 335, f'{self.t["catches"]}  {len(rows)}', 35)
+            if shiny:
+                self.label(86, y+117, 335, f'★  {shiny} Shiny', 28, GOLD)
             if not rows:
                 self.label(440, y+90, 530, self.t["empty"], 28, MUTED, "right")
             for i, row in enumerate(sorted(rows, key=lambda r: not r["shiny"])[:5]):
@@ -449,7 +478,9 @@ def render(kind, labels, dex, catches, alias, *, index=0, period="week", options
     hero = featured_pokemon(kind, dex, catches, index, options, data)
     night = hero.get("showShiny", hero.get("shiny", False))
     if kind == "usage":
-        height = 638 + (326 if len(data["daily"]) > 1 else 0)
+        height = usage_header_height(data, options) + 280
+        if len(data["daily"]) > 1:
+            height += 326
         if options["providers"]:
             height += 62 * len(data["providers"])
         if options["pokemon"]:

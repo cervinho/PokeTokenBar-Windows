@@ -17,8 +17,8 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 from poketokenbar_windows.models import ProviderUsage, UsageEntry, UsageSnapshot
 from poketokenbar_windows.share_dialog import ShareDialog, combined_copy, fill_share_package
 from poketokenbar_windows.social import (
-    DOWNLOAD, REGIONS, date_label, period_label, poster_layout, previous_total,
-    recap, region_ids, render, words,
+    DOWNLOAD, REGIONS, date_label, day_labels, period_label, poster_layout, previous_total,
+    recap, region_ids, render, token_ticks, words,
 )
 from poketokenbar_windows.usage import scan_all
 from poketokenbar_windows.usage_history import update_usage_archive
@@ -308,6 +308,29 @@ class ShareTests(unittest.TestCase):
         hidden = render("usage", labels, [shiny], [row], "", data=data, options=options)
         plain = render("usage", labels, [], [], "", data=dict(data, catches=[]), options=options)
         self.assertEqual(hidden, plain)
+
+    def test_recap_axes_cover_the_peak_and_both_ends_of_the_period(self):
+        self.assertEqual(list(token_ticks(159_033_164)), [0, 40_000_000, 80_000_000, 120_000_000, 160_000_000])
+        for peak in (0, 1, 5, 999, 1000, 2_500_001, 12_345_678_901):
+            ticks = token_ticks(peak)
+            self.assertGreaterEqual(ticks[-1], max(1, peak))
+            self.assertLessEqual(len(ticks), 5)
+        for length in range(2, 32):
+            labels = sorted(day_labels(length))
+            self.assertEqual((labels[0], labels[-1]), (0, length - 1))
+            if length > 14:
+                self.assertTrue(all(b - a >= 2 for a, b in zip(labels, labels[1:])))
+
+    def test_cost_does_not_move_or_resize_the_recap_companion(self):
+        data = recap(UsageSnapshot(), "today", None, [])
+        current = dict(current=True, number="#044")
+        def image(cost):
+            return render("usage", words("gl"), [], [current], "", data=data,
+                          options=dict(providers=False, cost=cost, pokemon=True))
+
+        self.assertEqual(image(False).copy(750, 100, 265, 256), image(True).copy(750, 100, 265, 256))
+        data["change"] = 12
+        self.assertGreater(image(True).height(), image(False).height())
 
     def test_recaps_can_feature_current_companion_without_new_catches(self):
         labels = words("gl")
